@@ -1,0 +1,214 @@
+import type { Settings } from './types';
+
+export type RenderCanvas = HTMLCanvasElement | OffscreenCanvas;
+
+const FONT_STACK =
+  '"Noto Sans SC Variable", "Noto Sans SC", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "WenQuanYi Micro Hei", sans-serif';
+
+let sampleCanvas: HTMLCanvasElement | null = null;
+
+export async function ensureFonts(text: string): Promise<void> {
+  if (!text || typeof document === 'undefined' || !document.fonts) {
+    return;
+  }
+  try {
+    await Promise.all([
+      document.fonts.load(`700 64px "Noto Sans SC Variable"`, text),
+      document.fonts.load(`400 64px "Noto Sans SC Variable"`, text),
+    ]);
+  } catch {
+    return;
+  }
+}
+
+export function createCanvas(size: number, offscreen: boolean): RenderCanvas {
+  if (offscreen && typeof OffscreenCanvas !== 'undefined') {
+    return new OffscreenCanvas(size, size);
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  return canvas;
+}
+
+function getSampleContext(): CanvasRenderingContext2D | null {
+  if (typeof document === 'undefined') {
+    return null;
+  }
+  if (!sampleCanvas) {
+    sampleCanvas = document.createElement('canvas');
+    sampleCanvas.width = 16;
+    sampleCanvas.height = 16;
+  }
+  return sampleCanvas.getContext('2d', { willReadFrequently: true });
+}
+
+function isBackgroundLight(background: CanvasImageSource): boolean {
+  const context = getSampleContext();
+  if (!context) {
+    return false;
+  }
+  context.clearRect(0, 0, 16, 16);
+  try {
+    context.drawImage(background, 0, 0, 16, 16);
+    const data = context.getImageData(0, 0, 16, 16).data;
+    let weight = 0;
+    let red = 0;
+    let green = 0;
+    let blue = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const alpha = data[i + 3] / 255;
+      if (alpha < 0.05) {
+        continue;
+      }
+      red += data[i] * alpha;
+      green += data[i + 1] * alpha;
+      blue += data[i + 2] * alpha;
+      weight += alpha;
+    }
+    if (weight === 0) {
+      return false;
+    }
+    const gray = (0.299 * red + 0.587 * green + 0.114 * blue) / weight;
+    return gray >= 128;
+  } catch {
+    return false;
+  }
+}
+
+function fitHanziFont(
+  context: CanvasRenderingContext2D,
+  hanzi: string,
+  size: number,
+  withPinyin: boolean,
+): number {
+  let fontSize = Math.max(4, Math.floor(size));
+  for (;;) {
+    context.font = `700 ${fontSize}px ${FONT_STACK}`;
+    const metrics = context.measureText(hanzi);
+    const height = fontSize * 1.15;
+    const lineCount = withPinyin ? 2 : 1;
+    if (fontSize <= 4 || (height * lineCount <= size && metrics.width <= size)) {
+      return fontSize;
+    }
+    fontSize--;
+  }
+}
+
+function fitPinyinFont(
+  context: CanvasRenderingContext2D,
+  pinyin: string,
+  size: number,
+  hanziFontSize: number,
+): number {
+  let fontSize = Math.max(4, Math.floor(hanziFontSize + 1));
+  for (;;) {
+    context.font = `400 ${fontSize}px ${FONT_STACK}`;
+    const metrics = context.measureText(pinyin);
+    const height = fontSize * 1.15;
+    if (fontSize <= 3 || (height * 2 <= size && metrics.width <= size)) {
+      return fontSize;
+    }
+    fontSize--;
+  }
+}
+
+export function renderBlockCanvas(
+  hanzi: string,
+  pinyin: string | null,
+  background: CanvasImageSource | null,
+  settings: Settings,
+  offscreen = true,
+): RenderCanvas {
+  const size = Math.max(8, Math.min(1024, Math.round(settings.textureSize)));
+  const canvas = createCanvas(size, offscreen);
+  const context = canvas.getContext('2d') as unknown as CanvasRenderingContext2D;
+
+  context.clearRect(0, 0, size, size);
+  let useWhiteText = true;
+
+  if (settings.keepTextures && background) {
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(background, 0, 0, size, size);
+    useWhiteText = !isBackgroundLight(background);
+  } else {
+    context.fillStyle = '#000000';
+    context.fillRect(0, 0, size, size);
+  }
+
+  const opacity = Math.max(0, Math.min(1, settings.textOpacity));
+  context.fillStyle = useWhiteText
+    ? `rgba(255, 255, 255, ${opacity})`
+    : `rgba(0, 0, 0, ${opacity})`;
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+
+  const hanziFontSize = fitHanziFont(context, hanzi, size, pinyin !== null && pinyin.length > 0);
+  if (pinyin !== null && pinyin.length > 0) {
+    const pinyinFontSize = fitPinyinFont(context, pinyin, size, hanziFontSize);
+    context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
+    context.fillText(hanzi, size / 2, size * 0.75);
+    context.font = `400 ${pinyinFontSize}px ${FONT_STACK}`;
+    context.fillText(pinyin, size / 2, size * 0.25);
+  } else {
+    context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
+    context.fillText(hanzi, size / 2, size / 2);
+  }
+
+  return canvas;
+}
+
+export async function canvasToPng(canvas: RenderCanvas): Promise<Uint8Array> {
+  if ('convertToBlob' in canvas) {
+    const blob = await canvas.convertToBlob({ type: 'image/png' });
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((value) => {
+      if (value) {
+        resolve(value);
+      } else {
+        reject(new Error('PNG encoding failed'));
+      }
+    }, 'image/png');
+  });
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+export async function decodeImage(bytes: Uint8Array): Promise<ImageBitmap | HTMLImageElement> {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  const blob = new Blob([buffer], { type: 'image/png' });
+
+  if (typeof createImageBitmap === 'function') {
+    try {
+      return await createImageBitmap(blob);
+    } catch {
+      return loadImageElement(blob);
+    }
+  }
+  return loadImageElement(blob);
+}
+
+function loadImageElement(blob: Blob): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const image = new Image();
+    image.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(image);
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Could not decode texture image'));
+    };
+    image.src = url;
+  });
+}
+
+export function disposeImage(image: CanvasImageSource): void {
+  if (typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap) {
+    image.close();
+  }
+}

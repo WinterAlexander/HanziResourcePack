@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#b9382a" />
+    <meta name="description" content="Generate a Minecraft 汉字 resource pack from your Java, Bedrock, or modded installation, entirely in your browser." />
+    <title>Hanzi Resource Pack Generator</title>
+    <link rel="icon" type="image/png" href="./pack.png" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="hero">
+        <div class="hero-mark" aria-hidden="true">汉</div>
+        <div class="hero-copy">
+          <p class="eyebrow">Runs entirely in your browser</p>
+          <h1>Hanzi Resource Pack Generator</h1>
+          <p class="lede">
+            Turn your Minecraft installation into a resource pack that puts 汉字 on every block.
+            Java &amp; Bedrock, modpacks included.
+          </p>
+        </div>
+      </header>
+
+      <main class="layout">
+        <div class="column">
+          <section class="panel" aria-labelledby="input-title">
+            <div class="panel-head">
+              <span class="step">1</span>
+              <h2 id="input-title">Add Minecraft files</h2>
+            </div>
+
+            <div
+              id="dropzone"
+              class="dropzone"
+              tabindex="0"
+              role="button"
+              aria-label="Drop Minecraft files or folders here"
+            >
+              <div class="drop-icon" aria-hidden="true">↓</div>
+              <p class="drop-title">Drop your Minecraft files or folders here</p>
+              <p class="drop-hint">
+                .minecraft, Prism Launcher, modpacks, version jars, or Bedrock resource packs
+              </p>
+              <div class="drop-actions">
+                <button id="pick-folder" class="btn secondary" type="button">Choose folder</button>
+                <button id="pick-files" class="btn secondary" type="button">Choose files</button>
+              </div>
+            </div>
+
+            <input id="folder-input" type="file" webkitdirectory multiple hidden />
+            <input id="files-input" type="file" multiple hidden accept=".jar,.zip,.mcpack,.mcaddon" />
+
+            <p class="install-hint">
+              Java tip: choose the whole .minecraft or launcher data folder so assets/indexes and assets/objects are
+              included. Modpacks work as folders or zips.
+            </p>
+
+            <div id="sources" class="sources" hidden></div>
+            <p id="scan-status" class="status-line" aria-live="polite"></p>
+          </section>
+
+          <section class="panel" aria-labelledby="settings-title">
+            <div class="panel-head">
+              <span class="step">2</span>
+              <h2 id="settings-title">Settings</h2>
+            </div>
+
+            <div class="field">
+              <label for="pack-name">Pack name</label>
+              <input id="pack-name" type="text" value="HanziResourcePack" maxlength="64" spellcheck="false" />
+            </div>
+
+            <div class="toggle-list">
+              <label class="toggle-row">
+                <span class="toggle-copy">
+                  <strong>Show pinyin</strong>
+                  <small>Draw pinyin above each 汉字.</small>
+                </span>
+                <input id="include-pinyin" type="checkbox" checked />
+              </label>
+              <label class="toggle-row">
+                <span class="toggle-copy">
+                  <strong>Hard mode</strong>
+                  <small>Strip textures and use a black background so the 汉字 is the only clue.</small>
+                </span>
+                <input id="hard-mode" type="checkbox" />
+              </label>
+            </div>
+
+            <div class="field-grid">
+              <div class="field">
+                <label for="texture-size">Texture size</label>
+                <div class="input-suffix">
+                  <input id="texture-size" type="number" min="16" max="512" step="16" value="128" />
+                  <span>px</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="text-opacity">Text opacity <output id="opacity-output" for="text-opacity">100%</output></label>
+                <input id="text-opacity" type="range" min="0" max="100" step="5" value="100" />
+              </div>
+            </div>
+
+            <details class="advanced">
+              <summary>Version options</summary>
+              <div class="field-grid">
+                <div class="field">
+                  <label for="java-pack-format">Java pack format</label>
+                  <input id="java-pack-format" type="number" min="1" step="any" value="42" />
+                  <small id="pack-format-hint" class="field-hint">Auto-detected from your installation.</small>
+                </div>
+                <div class="field">
+                  <label for="bedrock-min-engine">Bedrock min engine</label>
+                  <input id="bedrock-min-engine" type="text" value="1.20.0" spellcheck="false" />
+                  <small class="field-hint">Example: 1.20.0</small>
+                </div>
+              </div>
+            </details>
+          </section>
+        </div>
+
+        <div class="column">
+          <section class="panel output-panel" aria-labelledby="output-title">
+            <div class="panel-head">
+              <span class="step">3</span>
+              <h2 id="output-title">Generate</h2>
+            </div>
+
+            <div id="analysis-summary" class="summary empty">
+              Add files to analyze your Minecraft installation.
+            </div>
+
+            <div id="preview-section" class="preview-section" hidden>
+              <div class="section-label">Texture preview</div>
+              <div id="preview-grid" class="preview-grid"></div>
+            </div>
+
+            <div id="global-warnings" class="warnings" hidden></div>
+
+            <button id="generate-btn" class="btn primary wide" type="button" disabled>
+              Generate resource packs
+            </button>
+
+            <div id="generate-progress" class="progress-wrap" hidden>
+              <div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div>
+              <p id="progress-label" class="progress-label" aria-live="polite"></p>
+            </div>
+
+            <div id="results" class="results"></div>
+          </section>
+        </div>
+      </main>
+
+      <footer class="footer">
+        <span>Hanzi Resource Pack</span>
+        <span>Files never leave your device.</span>
+      </footer>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

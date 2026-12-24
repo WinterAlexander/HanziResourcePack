@@ -1,0 +1,834 @@
+import { ZipArchive, type ZipEntry } from './zip';
+import * as parse from './parse';
+import type {
+  AnalysisProgress,
+  AnalysisResult,
+  BlockEntry,
+  EditionAnalysis,
+  SourceFile,
+} from './types';
+
+type ProgressFn = (progress: AnalysisProgress) => void;
+
+interface TextureRecord {
+  namespace: string;
+  relativePath: string;
+  bytes: Uint8Array;
+  priority: number;
+}
+
+interface BedrockLangRecord {
+  value: string;
+  priority: number;
+}
+
+interface Context {
+  javaTextures: Map<string, TextureRecord>;
+  javaLang: Map<string, Map<string, string>>;
+  bedrockTextures: Map<string, TextureRecord>;
+  bedrockLang: Map<string, BedrockLangRecord>;
+  versionFormats: Map<string, number>;
+  versionAssetIndexes: Map<string, string>;
+  detectedVersions: Set<string>;
+  preferredVersions: Set<string>;
+  javaBaseProcessed: boolean;
+  javaVersionId?: string;
+  packFormat?: number;
+  warnings: string[];
+}
+
+interface BaseCandidate {
+  versionId: string;
+  source: SourceFile;
+}
+
+interface ProcessOptions {
+  baseVersionHint?: string;
+  depth?: number;
+}
+
+function abortError(): Error {
+  const error = new Error('Aborted');
+  error.name = 'AbortError';
+  return error;
+}
+
+function basename(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1);
+}
+
+function archiveDisplayName(path: string): string {
+  const parts = path.split('/');
+  if (parts.length <= 2) {
+    return path;
+  }
+  return parts.slice(-2).join('/');
+}
+
+function isIgnoredFolderPath(path: string): boolean {
+  const lower = path.toLowerCase();
+  if (/(?:^|\/)(?:\.git|node_modules|cache|metacache|java|logs|shaderpacks|resourcepacks)\//.test(lower)) {
+    return true;
+  }
+  if (/(?:^|\/)libraries\//.test(lower) && !/(?:^|\/)libraries\/com\/mojang\/minecraft\//.test(lower)) {
+    return true;
+  }
+  return false;
+}
+
+function isIgnoredNestedArchive(path: string): boolean {
+  const lower = path.toLowerCase();
+  if (/(?:^|\/)(?:\.git|node_modules|cache|metacache|java|logs|shaderpacks|resourcepacks)\//.test(lower)) {
+    return true;
+  }
+  if (/(?:^|\/)libraries\//.test(lower) && !/(?:^|\/)libraries\/com\/mojang\/minecraft\//.test(lower)) {
+    return true;
+  }
+  return false;
+}
+
+function recordVersionMetadata(
+  ctx: Context,
+  id: string | undefined,
+  info: { packFormat?: number; assetIndexId?: string },
+): void {
+  if (!id) {
+    return;
+  }
+  ctx.detectedVersions.add(id);
+  if (info.packFormat !== undefined) {
+    ctx.versionFormats.set(id, info.packFormat);
+  }
+  if (info.assetIndexId) {
+    ctx.versionAssetIndexes.set(id, info.assetIndexId);
+  }
+}
+
+function selectAssetTranslation(
+  ctx: Context,
+  candidates: Array<{ id: string; hash: string }>,
+  hasObject: (hash: string) => boolean,
+): string | undefined {
+  const withObject = candidates.filter((candidate) => hasObject(candidate.hash));
+  if (withObject.length === 0) {
+    return undefined;
+  }
+  const desired = ctx.javaVersionId ?? preferredVersionOf(ctx);
+  if (desired) {
+    const assetIndex = ctx.versionAssetIndexes.get(desired);
+    if (assetIndex) {
+      const matching = withObject.find((candidate) => candidate.id === assetIndex);
+      if (matching) {
+        return matching.hash;
+      }
+    }
+  }
+  withObject.sort((a, b) => parse.compareVersions(b.id, a.id));
+  return withObject[0].hash;
+}
+
+function isArchiveExtension(ext: string): boolean {
+  return ext === '.jar' || ext === '.zip' || ext === '.mcpack' || ext === '.mcaddon';
+}
+
+function bedrockPriority(path: string, fromFolder: boolean): number {
+  const lower = path.toLowerCase();
+  if (/(?:^|\/)vanilla(?:\/|\.)/.test(lower)) {
+    return 0;
+  }
+  if (/(?:^|\/)resource_packs\//.test(lower)) {
+    return 1;
+  }
+  return fromFolder ? 1 : 0;
+}
+
+function preferredVersionOf(ctx: Context): string | undefined {
+  if (ctx.preferredVersions.size === 1) {
+    return [...ctx.preferredVersions][0];
+  }
+  return undefined;
+}
+
+function decodeText(bytes: Uint8Array): string {
+  return new TextDecoder('utf-8').decode(bytes);
+}
+
+function mergeJavaLang(target: Map<string, Map<string, string>>, namespace: string, incoming: Map<string, string>): void {
+  let lang = target.get(namespace);
+  if (!lang) {
+    lang = new Map();
+    target.set(namespace, lang);
+  }
+  for (const [key, value] of incoming) {
+    if (!lang.has(key)) {
+      lang.set(key, value);
+    }
+  }
+}
+
+function storeJavaTexture(ctx: Context, namespace: string, relativePath: string, bytes: Uint8Array): void {
+  const key = `${namespace}:${relativePath}`;
+  if (!ctx.javaTextures.has(key)) {
+    ctx.javaTextures.set(key, { namespace, relativePath, bytes, priority: 0 });
+  }
+}
+
+function storeBedrockTexture(ctx: Context, relativePath: string, bytes: Uint8Array, priority: number): void {
+  const existing = ctx.bedrockTextures.get(relativePath);
+  if (!existing || priority < existing.priority) {
+    ctx.bedrockTextures.set(relativePath, {
+      namespace: 'bedrock',
+      relativePath,
+      bytes,
+      priority,
+    });
+  }
+}
+
+function mergeBedrockLang(ctx: Context, incoming: Map<string, string>, priority: number): void {
+  for (const [key, value] of incoming) {
+    const existing = ctx.bedrockLang.get(key);
+    if (!existing || priority < existing.priority) {
+      ctx.bedrockLang.set(key, { value, priority });
+    }
+  }
+}
+
+async function processNestedArchive(
+  zip: ZipArchive,
+  item: { entry: ZipEntry; path: string; isBase: boolean },
+  archivePath: string,
+  ctx: Context,
+  options: ProcessOptions,
+  progress: ProgressFn,
+  shouldCancel: () => boolean,
+): Promise<void> {
+  if (shouldCancel()) {
+    throw abortError();
+  }
+  const bytes = zip.read(item.entry);
+  const versionHint = item.isBase ? parse.getBaseJarVersion(item.path) ?? undefined : undefined;
+  await processArchive(
+    bytes,
+    `${archivePath}/${item.path}`,
+    ctx,
+    { baseVersionHint: versionHint, depth: (options.depth ?? 0) + 1 },
+    progress,
+    shouldCancel,
+  );
+}
+
+async function processArchive(
+  bytes: Uint8Array,
+  archivePath: string,
+  ctx: Context,
+  options: ProcessOptions,
+  progress: ProgressFn,
+  shouldCancel: () => boolean,
+): Promise<void> {
+  const depth = options.depth ?? 0;
+  if (depth > 4) {
+    return;
+  }
+  if (shouldCancel()) {
+    throw abortError();
+  }
+  progress({ message: `Reading ${archiveDisplayName(archivePath)}` });
+
+  const zip = new ZipArchive(bytes);
+  const entries = zip.entries.filter((entry) => !entry.isDirectory);
+
+  const rootVersionEntry = entries.find((entry) => entry.path === 'version.json');
+  let isBaseJar = false;
+  let versionId = options.baseVersionHint;
+  let embeddedPackFormat: number | undefined;
+
+  if (rootVersionEntry) {
+    const parsed = parse.parseVersionJson(decodeText(zip.read(rootVersionEntry)));
+    isBaseJar = true;
+    versionId = parsed.id ?? versionId;
+    embeddedPackFormat = parsed.packFormat;
+    if (parsed.assetIndexId && versionId) {
+      ctx.versionAssetIndexes.set(versionId, parsed.assetIndexId);
+    }
+  } else if (options.baseVersionHint) {
+    isBaseJar = true;
+  }
+
+  if (isBaseJar) {
+    if (ctx.javaBaseProcessed) {
+      return;
+    }
+    ctx.javaBaseProcessed = true;
+    if (versionId) {
+      ctx.javaVersionId = versionId;
+      ctx.detectedVersions.add(versionId);
+    }
+    const knownFormat =
+      embeddedPackFormat ??
+      parse.lookupPackFormat(versionId) ??
+      (versionId ? ctx.versionFormats.get(versionId) : undefined);
+    if (knownFormat !== undefined) {
+      ctx.packFormat = knownFormat;
+    }
+  }
+
+  for (const entry of entries) {
+    if (parse.isMmcPackPath(entry.path)) {
+      const preferred = parse.parseMmcPack(decodeText(zip.read(entry)));
+      if (preferred) {
+        ctx.preferredVersions.add(preferred);
+      }
+    }
+  }
+
+  const nested: Array<{ entry: ZipEntry; path: string; isBase: boolean }> = [];
+  const assetEntries: ZipEntry[] = [];
+  const assetIndexEntries: Array<{ id: string; entry: ZipEntry }> = [];
+  const assetObjectEntries = new Map<string, ZipEntry>();
+
+  for (const entry of entries) {
+    if (parse.isRelevantAssetPath(entry.path)) {
+      assetEntries.push(entry);
+      continue;
+    }
+    const assetIndexId = parse.getAssetIndexId(entry.path);
+    if (assetIndexId) {
+      assetIndexEntries.push({ id: assetIndexId, entry });
+      continue;
+    }
+    const objectHash = parse.getAssetObjectHash(entry.path);
+    if (objectHash) {
+      if (!assetObjectEntries.has(objectHash)) {
+        assetObjectEntries.set(objectHash, entry);
+      }
+      continue;
+    }
+    if (parse.isVersionJsonPath(entry.path)) {
+      if (entry.path !== 'version.json') {
+        try {
+          const info = parse.parseVersionJson(decodeText(zip.read(entry)));
+          const id = info.id ?? parse.getVersionJsonId(entry.path) ?? undefined;
+          recordVersionMetadata(ctx, id, info);
+        } catch {
+          continue;
+        }
+      }
+      continue;
+    }
+    const ext = parse.extensionOf(entry.path);
+    if (isArchiveExtension(ext) && !isIgnoredNestedArchive(entry.path)) {
+      nested.push({
+        entry,
+        path: entry.path,
+        isBase: parse.getBaseJarVersion(entry.path) !== null,
+      });
+    }
+  }
+
+  const baseNested = nested.filter((item) => item.isBase);
+  let chosenBaseNested: { entry: ZipEntry; path: string; isBase: boolean } | undefined;
+  if (baseNested.length > 0 && !ctx.javaBaseProcessed) {
+    const preferredVersion = preferredVersionOf(ctx);
+    if (preferredVersion) {
+      chosenBaseNested = baseNested.find(
+        (item) => parse.getBaseJarVersion(item.path) === preferredVersion,
+      );
+    }
+    if (!chosenBaseNested) {
+      chosenBaseNested = [...baseNested].sort((a, b) =>
+        parse.compareVersions(
+          parse.getBaseJarVersion(b.path) ?? '',
+          parse.getBaseJarVersion(a.path) ?? '',
+        ),
+      )[0];
+    }
+    if (baseNested.length > 1) {
+      const chosenVersion = parse.getBaseJarVersion(chosenBaseNested.path) ?? 'unknown';
+      ctx.warnings.push(
+        `Multiple Minecraft versions were found in ${basename(archivePath)}; using ${chosenVersion}.`,
+      );
+    }
+  }
+
+  if (chosenBaseNested) {
+    await processNestedArchive(zip, chosenBaseNested, archivePath, ctx, options, progress, shouldCancel);
+  }
+
+  let processedAssets = 0;
+  for (const entry of assetEntries) {
+    processedAssets++;
+    if (processedAssets % 64 === 0 && shouldCancel()) {
+      throw abortError();
+    }
+    const javaLangNamespace = parse.matchJavaLang(entry.path);
+    if (javaLangNamespace) {
+      const parsed = parse.parseJavaLang(decodeText(zip.read(entry)));
+      mergeJavaLang(ctx.javaLang, javaLangNamespace, parsed);
+      continue;
+    }
+    const javaTexture = parse.matchJavaTexture(entry.path);
+    if (javaTexture) {
+      const key = `${javaTexture.namespace}:${javaTexture.relativePath}`;
+      if (!ctx.javaTextures.has(key)) {
+        storeJavaTexture(ctx, javaTexture.namespace, javaTexture.relativePath, zip.read(entry));
+      }
+      continue;
+    }
+    const bedrockTexture = parse.matchBedrockTexture(entry.path);
+    if (bedrockTexture) {
+      const priority = bedrockPriority(`${archivePath}/${entry.path}`, false);
+      const existing = ctx.bedrockTextures.get(bedrockTexture);
+      if (!existing || priority < existing.priority) {
+        storeBedrockTexture(ctx, bedrockTexture, zip.read(entry), priority);
+      }
+      continue;
+    }
+    if (parse.isBedrockLangPath(entry.path)) {
+      const priority = bedrockPriority(`${archivePath}/${entry.path}`, false);
+      const parsed = parse.parseBedrockLang(decodeText(zip.read(entry)));
+      mergeBedrockLang(ctx, parsed, priority);
+    }
+  }
+
+  if (assetIndexEntries.length > 0 && assetObjectEntries.size > 0) {
+    const candidates: Array<{ id: string; hash: string }> = [];
+    for (const { id, entry } of assetIndexEntries) {
+      const hash = parse.parseAssetIndexZhCn(decodeText(zip.read(entry)));
+      if (hash) {
+        candidates.push({ id, hash });
+      }
+    }
+    const chosenHash = selectAssetTranslation(ctx, candidates, (hash) =>
+      assetObjectEntries.has(hash),
+    );
+    if (chosenHash) {
+      const objectEntry = assetObjectEntries.get(chosenHash);
+      if (objectEntry) {
+        const parsed = parse.parseJavaLang(decodeText(zip.read(objectEntry)));
+        mergeJavaLang(ctx.javaLang, 'minecraft', parsed);
+      }
+    }
+  }
+
+  for (const item of nested) {
+    if (item.isBase) {
+      continue;
+    }
+    await processNestedArchive(zip, item, archivePath, ctx, options, progress, shouldCancel);
+  }
+}
+
+async function processLooseFile(
+  source: SourceFile,
+  ctx: Context,
+  progress: ProgressFn,
+  shouldCancel: () => boolean,
+): Promise<void> {
+  if (shouldCancel()) {
+    throw abortError();
+  }
+  const path = parse.normalizePath(source.path || source.file.name);
+  progress({ message: `Reading ${basename(path)}` });
+
+  const javaLangNamespace = parse.matchJavaLang(path);
+  if (javaLangNamespace) {
+    const text = await source.file.text();
+    mergeJavaLang(ctx.javaLang, javaLangNamespace, parse.parseJavaLang(text));
+    return;
+  }
+  const javaTexture = parse.matchJavaTexture(path);
+  if (javaTexture) {
+    const key = `${javaTexture.namespace}:${javaTexture.relativePath}`;
+    if (!ctx.javaTextures.has(key)) {
+      const bytes = new Uint8Array(await source.file.arrayBuffer());
+      storeJavaTexture(ctx, javaTexture.namespace, javaTexture.relativePath, bytes);
+    }
+    return;
+  }
+  const bedrockTexture = parse.matchBedrockTexture(path);
+  if (bedrockTexture) {
+    const priority = bedrockPriority(path, source.fromFolder);
+    const existing = ctx.bedrockTextures.get(bedrockTexture);
+    if (!existing || priority < existing.priority) {
+      const bytes = new Uint8Array(await source.file.arrayBuffer());
+      storeBedrockTexture(ctx, bedrockTexture, bytes, priority);
+    }
+    return;
+  }
+  if (parse.isBedrockLangPath(path)) {
+    const priority = bedrockPriority(path, source.fromFolder);
+    const text = await source.file.text();
+    mergeBedrockLang(ctx, parse.parseBedrockLang(text), priority);
+  }
+}
+
+function buildBlocks(edition: 'java' | 'bedrock', ctx: Context): BlockEntry[] {
+  const blocks: BlockEntry[] = [];
+  const bedrockLang = new Map<string, string>();
+  if (edition === 'bedrock') {
+    for (const [key, record] of ctx.bedrockLang) {
+      bedrockLang.set(key, record.value);
+    }
+  }
+  if (edition === 'java') {
+    for (const record of ctx.javaTextures.values()) {
+      const hanzi = parse.findTranslation('java', record.namespace, record.relativePath, ctx.javaLang, new Map());
+      if (!hanzi) {
+        continue;
+      }
+      const baseName = record.relativePath.includes('/')
+        ? record.relativePath.slice(record.relativePath.lastIndexOf('/') + 1)
+        : record.relativePath;
+      blocks.push({
+        key: `java:${record.namespace}:${record.relativePath}`,
+        edition: 'java',
+        namespace: record.namespace,
+        relativePath: record.relativePath,
+        baseName,
+        hanzi,
+        textureBytes: record.bytes,
+      });
+    }
+  } else {
+    for (const record of ctx.bedrockTextures.values()) {
+      const hanzi = parse.findTranslation('bedrock', 'bedrock', record.relativePath, new Map(), bedrockLang);
+      if (!hanzi) {
+        continue;
+      }
+      const baseName = record.relativePath.includes('/')
+        ? record.relativePath.slice(record.relativePath.lastIndexOf('/') + 1)
+        : record.relativePath;
+      blocks.push({
+        key: `bedrock:${record.relativePath}`,
+        edition: 'bedrock',
+        namespace: 'bedrock',
+        relativePath: record.relativePath,
+        baseName,
+        hanzi,
+        textureBytes: record.bytes,
+      });
+    }
+  }
+  blocks.sort((a, b) => {
+    const namespaceCompare = a.namespace.localeCompare(b.namespace);
+    return namespaceCompare !== 0 ? namespaceCompare : a.relativePath.localeCompare(b.relativePath);
+  });
+  return blocks;
+}
+
+function buildEditionAnalysis(edition: 'java' | 'bedrock', ctx: Context): EditionAnalysis {
+  const blocks = buildBlocks(edition, ctx);
+  const warnings: string[] = [];
+  if (edition === 'java') {
+    const namespaces = new Set<string>();
+    let hasMinecraft = false;
+    for (const record of ctx.javaTextures.values()) {
+      namespaces.add(record.namespace);
+      if (record.namespace === 'minecraft') {
+        hasMinecraft = true;
+      }
+    }
+    if (ctx.javaTextures.size > 0 && !ctx.javaBaseProcessed && !hasMinecraft) {
+      warnings.push('No vanilla Minecraft version jar was found; only modded blocks are included.');
+    }
+    if (ctx.javaTextures.size > 0 && blocks.length === 0) {
+      warnings.push(
+        'Block textures were found, but none matched a zh_cn translation. Include the full installation folder so assets/indexes and assets/objects are available.',
+      );
+    }
+    return {
+      edition: 'java',
+      blocks,
+      textureCount: ctx.javaTextures.size,
+      namespaces: [...namespaces].sort(),
+      versionId: ctx.javaVersionId ?? preferredVersionOf(ctx),
+      packFormat: ctx.packFormat,
+      warnings,
+    };
+  }
+
+  if (ctx.bedrockTextures.size > 0 && blocks.length === 0) {
+    warnings.push('Block textures were found, but none matched a Bedrock tile translation in zh_CN.lang.');
+  }
+  return {
+    edition: 'bedrock',
+    blocks,
+    textureCount: ctx.bedrockTextures.size,
+    namespaces: [],
+    warnings,
+  };
+}
+
+function resolvePackFormat(ctx: Context): number | undefined {
+  if (ctx.packFormat !== undefined) {
+    return ctx.packFormat;
+  }
+  const version = ctx.javaVersionId ?? preferredVersionOf(ctx);
+  if (version) {
+    const fromLookup = parse.lookupPackFormat(version);
+    if (fromLookup !== undefined) {
+      return fromLookup;
+    }
+    const fromMap = ctx.versionFormats.get(version);
+    if (fromMap !== undefined) {
+      return fromMap;
+    }
+  }
+  if (ctx.versionFormats.size > 0) {
+    const versions = [...ctx.versionFormats.keys()].sort(parse.compareVersions);
+    const latest = versions[versions.length - 1];
+    return ctx.versionFormats.get(latest);
+  }
+  if (ctx.preferredVersions.size > 0) {
+    const versions = [...ctx.preferredVersions].sort(parse.compareVersions);
+    return parse.lookupPackFormat(versions[versions.length - 1]);
+  }
+  return undefined;
+}
+
+export async function analyzeSources(
+  sources: SourceFile[],
+  progress: ProgressFn,
+  shouldCancel: () => boolean = () => false,
+): Promise<AnalysisResult> {
+  const ctx: Context = {
+    javaTextures: new Map(),
+    javaLang: new Map(),
+    bedrockTextures: new Map(),
+    bedrockLang: new Map(),
+    versionFormats: new Map(),
+    versionAssetIndexes: new Map(),
+    detectedVersions: new Set(),
+    preferredVersions: new Set(),
+    javaBaseProcessed: false,
+    warnings: [],
+  };
+
+  progress({ message: 'Scanning files…' });
+
+  const folderBaseCandidates: BaseCandidate[] = [];
+  const modJars: SourceFile[] = [];
+  const archives: SourceFile[] = [];
+  const standaloneArchives: SourceFile[] = [];
+  const looseAssetSources: SourceFile[] = [];
+  const versionJsonSources: SourceFile[] = [];
+  const mmcPackSources: SourceFile[] = [];
+  const assetIndexSources: SourceFile[] = [];
+  const assetObjectCandidates = new Map<string, SourceFile>();
+
+  for (const source of sources) {
+    const path = parse.normalizePath(source.path || source.file.name);
+    if (!path) {
+      continue;
+    }
+    const ext = parse.extensionOf(path);
+    if (source.fromFolder) {
+      if (isIgnoredFolderPath(path)) {
+        continue;
+      }
+      if (parse.getAssetIndexId(path)) {
+        assetIndexSources.push(source);
+        continue;
+      }
+      const objectHash = parse.getAssetObjectHash(path);
+      if (objectHash) {
+        if (!assetObjectCandidates.has(objectHash)) {
+          assetObjectCandidates.set(objectHash, source);
+        }
+        continue;
+      }
+      if (ext === '.jar') {
+        const versionId = parse.getBaseJarVersion(path);
+        if (versionId) {
+          folderBaseCandidates.push({ versionId, source });
+        } else {
+          modJars.push(source);
+        }
+      } else if (ext === '.zip' || ext === '.mcpack' || ext === '.mcaddon') {
+        archives.push(source);
+      } else if (parse.isVersionJsonPath(path)) {
+        versionJsonSources.push(source);
+      } else if (parse.isMmcPackPath(path)) {
+        mmcPackSources.push(source);
+      } else if (parse.isRelevantAssetPath(path)) {
+        looseAssetSources.push(source);
+      }
+    } else if (isArchiveExtension(ext)) {
+      standaloneArchives.push(source);
+    } else if (parse.isVersionJsonPath(path)) {
+      versionJsonSources.push(source);
+    } else if (parse.isMmcPackPath(path)) {
+      mmcPackSources.push(source);
+    } else if (parse.isRelevantAssetPath(path)) {
+      looseAssetSources.push(source);
+    }
+  }
+
+  for (const source of versionJsonSources) {
+    if (shouldCancel()) {
+      throw abortError();
+    }
+    try {
+      const text = await source.file.text();
+      const info = parse.parseVersionJson(text);
+      const path = parse.normalizePath(source.path || source.file.name);
+      const id = info.id ?? parse.getVersionJsonId(path) ?? undefined;
+      recordVersionMetadata(ctx, id, info);
+    } catch {
+      ctx.warnings.push(`Could not read ${basename(source.path)}.`);
+    }
+  }
+
+  for (const source of mmcPackSources) {
+    if (shouldCancel()) {
+      throw abortError();
+    }
+    try {
+      const text = await source.file.text();
+      const version = parse.parseMmcPack(text);
+      if (version) {
+        ctx.preferredVersions.add(version);
+      }
+    } catch {
+      ctx.warnings.push(`Could not read ${basename(source.path)}.`);
+    }
+  }
+
+  let chosenBase: BaseCandidate | undefined;
+  if (folderBaseCandidates.length > 0) {
+    const preferredVersion = preferredVersionOf(ctx);
+    if (preferredVersion) {
+      chosenBase = folderBaseCandidates.find((candidate) => candidate.versionId === preferredVersion);
+    }
+    if (!chosenBase) {
+      chosenBase = [...folderBaseCandidates].sort((a, b) =>
+        parse.compareVersions(b.versionId, a.versionId),
+      )[0];
+    }
+    if (folderBaseCandidates.length > 1) {
+      ctx.warnings.push(
+        `Multiple Minecraft versions were found; using ${chosenBase.versionId}.`,
+      );
+    }
+  }
+
+  const processFileArchive = async (source: SourceFile, options: ProcessOptions = {}): Promise<void> => {
+    if (shouldCancel()) {
+      throw abortError();
+    }
+    const path = parse.normalizePath(source.path || source.file.name);
+    try {
+      const bytes = new Uint8Array(await source.file.arrayBuffer());
+      await processArchive(bytes, path, ctx, options, progress, shouldCancel);
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw error;
+      }
+      ctx.warnings.push(`Could not read ${basename(path)}.`);
+    }
+  };
+
+  if (chosenBase) {
+    await processFileArchive(chosenBase.source, { baseVersionHint: chosenBase.versionId });
+  }
+
+  for (const source of [...modJars, ...archives, ...standaloneArchives]) {
+    await processFileArchive(source);
+  }
+
+  if (assetIndexSources.length > 0 && assetObjectCandidates.size > 0) {
+    const indexById = new Map<string, SourceFile>();
+    for (const source of assetIndexSources) {
+      const id = parse.getAssetIndexId(parse.normalizePath(source.path || source.file.name));
+      if (id) {
+        indexById.set(id, source);
+      }
+    }
+    const readIndex = async (
+      id: string,
+      source: SourceFile,
+    ): Promise<{ id: string; hash: string } | null> => {
+      try {
+        const text = await source.file.text();
+        const hash = parse.parseAssetIndexZhCn(text);
+        return hash ? { id, hash } : null;
+      } catch {
+        return null;
+      }
+    };
+    const candidates: Array<{ id: string; hash: string }> = [];
+    const desired = ctx.javaVersionId ?? preferredVersionOf(ctx);
+    const desiredIndexId = desired ? ctx.versionAssetIndexes.get(desired) : undefined;
+    if (desiredIndexId && indexById.has(desiredIndexId)) {
+      const candidate = await readIndex(desiredIndexId, indexById.get(desiredIndexId) as SourceFile);
+      if (candidate) {
+        candidates.push(candidate);
+      }
+    }
+    if (candidates.length === 0) {
+      for (const [id, source] of indexById) {
+        if (id === desiredIndexId) {
+          continue;
+        }
+        const candidate = await readIndex(id, source);
+        if (candidate) {
+          candidates.push(candidate);
+        }
+      }
+    }
+    const chosenHash = selectAssetTranslation(ctx, candidates, (hash) =>
+      assetObjectCandidates.has(hash),
+    );
+    if (chosenHash) {
+      const objectSource = assetObjectCandidates.get(chosenHash);
+      if (objectSource) {
+        try {
+          progress({ message: 'Reading zh_cn translations…' });
+          const text = await objectSource.file.text();
+          mergeJavaLang(ctx.javaLang, 'minecraft', parse.parseJavaLang(text));
+        } catch {
+          ctx.warnings.push('Could not read the zh_cn translation file from assets/objects.');
+        }
+      }
+    }
+  }
+
+  looseAssetSources.sort((a, b) => {
+    const pathA = parse.normalizePath(a.path || a.file.name);
+    const pathB = parse.normalizePath(b.path || b.file.name);
+    return bedrockPriority(pathA, a.fromFolder) - bedrockPriority(pathB, b.fromFolder);
+  });
+
+  for (const source of looseAssetSources) {
+    try {
+      await processLooseFile(source, ctx, progress, shouldCancel);
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw error;
+      }
+      ctx.warnings.push(`Could not read ${basename(source.path || source.file.name)}.`);
+    }
+  }
+
+  ctx.packFormat = resolvePackFormat(ctx);
+
+  const editions: Partial<Record<'java' | 'bedrock', EditionAnalysis>> = {};
+  const hasJavaData =
+    ctx.javaTextures.size > 0 ||
+    ctx.javaLang.size > 0 ||
+    ctx.javaBaseProcessed ||
+    ctx.preferredVersions.size > 0 ||
+    ctx.versionFormats.size > 0;
+  if (hasJavaData) {
+    editions.java = buildEditionAnalysis('java', ctx);
+  }
+  if (ctx.bedrockTextures.size > 0 || ctx.bedrockLang.size > 0) {
+    editions.bedrock = buildEditionAnalysis('bedrock', ctx);
+  }
+
+  return {
+    editions,
+    warnings: ctx.warnings,
+  };
+}
