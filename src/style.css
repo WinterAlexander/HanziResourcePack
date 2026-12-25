@@ -1136,12 +1136,17 @@ body {
   box-shadow: 0 8px 20px rgba(66, 50, 30, 0.08);
 }
 
-.footer-line {
+.footer-line,
+.footer-actions {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
   justify-content: center;
   gap: 5px 8px;
+}
+
+.footer-actions > span {
+  color: #8b8d96;
 }
 
 .footer-pill a {
