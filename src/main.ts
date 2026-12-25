@@ -41,7 +41,6 @@ const elements = {
   packType: byId<HTMLSelectElement>('pack-type'),
   guideCards: byId<HTMLDivElement>('picker-guide-cards'),
   packName: byId<HTMLInputElement>('pack-name'),
-  themeSelect: byId<HTMLSelectElement>('theme-select'),
   chineseScript: byId<HTMLSelectElement>('chinese-script'),
   pronunciation: byId<HTMLSelectElement>('pronunciation'),
   hardMode: byId<HTMLInputElement>('hard-mode'),
@@ -1125,22 +1124,6 @@ elements.javaPackFormat.addEventListener('input', () => {
   updatePackFormatHint();
 });
 
-function applyTheme(theme: string): void {
-  const valid = theme === 'oak' || theme === 'moss' || theme === 'spruce';
-  const next = valid ? theme : 'oak';
-  document.body.dataset.theme = next;
-  elements.themeSelect.value = next;
-  try {
-    localStorage.setItem('hanzi-theme', next);
-  } catch {
-    return;
-  }
-}
-
-elements.themeSelect.addEventListener('change', () => {
-  applyTheme(elements.themeSelect.value);
-});
-
 elements.osButtons.addEventListener('click', (event) => {
   const target = event.target;
   if (!(target instanceof HTMLButtonElement)) {
@@ -1175,13 +1158,6 @@ elements.generateButton.addEventListener('click', () => {
   void generateSelected();
 });
 
-let savedTheme = 'oak';
-try {
-  savedTheme = localStorage.getItem('hanzi-theme') || 'oak';
-} catch {
-  savedTheme = 'oak';
-}
-applyTheme(savedTheme);
 renderPickerGuide();
 updateOpacityOutput();
 updatePackFormatHint();
