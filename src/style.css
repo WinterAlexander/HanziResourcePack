@@ -338,7 +338,7 @@ body {
 }
 
 .picker-guide {
-  margin-top: 14px;
+  margin: 0 0 14px;
   padding: 13px;
   border: 1px solid var(--line);
   border-radius: 14px;

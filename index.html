@@ -41,28 +41,6 @@
               <h2 id="input-title">Add Minecraft files</h2>
             </div>
 
-            <div
-              id="dropzone"
-              class="dropzone"
-              tabindex="0"
-              role="button"
-              aria-label="Drop Minecraft files or folders here"
-            >
-              <div class="drop-icon" aria-hidden="true">↓</div>
-              <p class="drop-title">Drag your Minecraft folder here</p>
-              <p class="drop-hint">
-                Choose the whole folder, not a single file. Don't worry, the files never leave your computer. You may
-                use this web app without internet once the page is loaded.
-              </p>
-              <div class="drop-actions">
-                <button id="pick-folder" class="btn secondary" type="button">Choose folder</button>
-                <button id="pick-files" class="btn secondary" type="button">Choose archive</button>
-              </div>
-            </div>
-
-            <input id="folder-input" type="file" webkitdirectory multiple hidden />
-            <input id="files-input" type="file" multiple hidden accept=".jar,.zip,.mcpack,.mcaddon" />
-
             <section class="picker-guide" aria-labelledby="guide-title">
               <div class="guide-head">
                 <div class="guide-heading">
@@ -93,6 +71,28 @@
               </div>
               <div id="picker-guide-cards" class="guide-cards"></div>
             </section>
+
+            <div
+              id="dropzone"
+              class="dropzone"
+              tabindex="0"
+              role="button"
+              aria-label="Drop Minecraft files or folders here"
+            >
+              <div class="drop-icon" aria-hidden="true">↓</div>
+              <p class="drop-title">Drag your Minecraft folder here</p>
+              <p class="drop-hint">
+                Choose the whole folder, not a single file. Don't worry, the files never leave your computer. You may
+                use this web app without internet once the page is loaded.
+              </p>
+              <div class="drop-actions">
+                <button id="pick-folder" class="btn secondary" type="button">Choose folder</button>
+                <button id="pick-files" class="btn secondary" type="button">Choose archive</button>
+              </div>
+            </div>
+
+            <input id="folder-input" type="file" webkitdirectory multiple hidden />
+            <input id="files-input" type="file" multiple hidden accept=".jar,.zip,.mcpack,.mcaddon" />
 
             <div id="sources" class="sources" hidden></div>
             <p id="scan-status" class="status-line" aria-live="polite"></p>

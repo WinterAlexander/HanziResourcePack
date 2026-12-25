@@ -107,11 +107,11 @@ interface GuideCard {
 
 const FOLDER_STEPS: Record<OperatingSystem, string> = {
   windows:
-    'Click Choose folder, paste the path into the folder picker’s address bar, press Enter, then click Select Folder.',
+    'Copy the path above to your Minecraft installation. Then click the "Choose folder" button below, which will open a window to select your Minecraft installation folder. Paste the path in the address bar of that window and press Enter. Finally click Select Folder.',
   macos:
-    'Click Choose folder, press ⌘ + Shift + G, paste the path, press Enter, then confirm the folder selection.',
+    'Copy the path above to your Minecraft installation. Then click the "Choose folder" button below, which will open a window to select your Minecraft installation folder. Press ⌘ + Shift + G, paste the path, and press Enter. Finally confirm the folder selection.',
   linux:
-    'Click Choose folder, press Ctrl + L, paste the path, press Enter, then confirm the folder selection.',
+    'Copy the path above to your Minecraft installation. Then click the "Choose folder" button below, which will open a window to select your Minecraft installation folder. Press Ctrl + L, paste the path, and press Enter. Finally confirm the folder selection.',
 };
 
 function detectOperatingSystem(): OperatingSystem {
