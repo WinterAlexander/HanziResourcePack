@@ -349,7 +349,6 @@ interface PreviewItem {
   block: BlockEntry;
   background: CanvasImageSource | null;
   canvasWrap: HTMLDivElement;
-  meta: HTMLDivElement;
 }
 
 let sourceFiles: SourceFile[] = [];
@@ -360,7 +359,7 @@ let analyzing = false;
 let generating = false;
 let packFormatTouched = false;
 const selectedEditions = new Set<Edition>();
-let previewItem: PreviewItem | null = null;
+let previewItems: PreviewItem[] = [];
 let previewToken = 0;
 let previewFrame = 0;
 const detectedOS = detectOperatingSystem();
@@ -506,10 +505,12 @@ function renderSources(): void {
 }
 
 function disposePreviewItems(): void {
-  if (previewItem?.background) {
-    disposeImage(previewItem.background);
+  for (const item of previewItems) {
+    if (item.background) {
+      disposeImage(item.background);
+    }
   }
-  previewItem = null;
+  previewItems = [];
   elements.previewGrid.replaceChildren();
   elements.previewSection.hidden = true;
 }
@@ -519,9 +520,9 @@ function clearPreviews(): void {
   disposePreviewItems();
 }
 
-function pickPreviewBlock(): BlockEntry | null {
+function pickPreviewBlocks(): BlockEntry[] {
   if (!analysis) {
-    return null;
+    return [];
   }
   const order: Edition[] = ['java', 'bedrock'];
   const primary =
@@ -532,57 +533,58 @@ function pickPreviewBlock(): BlockEntry | null {
     ) ??
     order.find((edition) => (analysis?.editions[edition]?.blocks.length ?? 0) > 0);
   if (!primary) {
-    return null;
+    return [];
   }
   const blocks = analysis.editions[primary]?.blocks ?? [];
+  const picked: BlockEntry[] = [];
+  const used = new Set<string>();
   for (const name of PREVIEW_NAMES) {
     const block = blocks.find((candidate) => candidate.baseName.toLowerCase() === name);
-    if (block) {
-      return block;
+    if (block && !used.has(block.key)) {
+      picked.push(block);
+      used.add(block.key);
+      if (picked.length >= 3) {
+        break;
+      }
     }
   }
-  return blocks[0] ?? null;
+  for (const block of blocks) {
+    if (picked.length >= 3) {
+      break;
+    }
+    if (!used.has(block.key)) {
+      picked.push(block);
+      used.add(block.key);
+    }
+  }
+  return picked;
 }
 
 function renderPreviews(): void {
-  if (!previewItem) {
+  if (previewItems.length === 0) {
     return;
   }
-  const item = previewItem;
   const settings = getSettings();
-  const hanzi = settings.script === 'traditional' ? item.block.hanziTraditional : item.block.hanzi;
-  const pronunciation = toPronunciation(hanzi, settings.pronunciation);
-  const background = settings.keepTextures ? item.background : null;
-  const outputSize = resolveTextureSize(item.block.textureBytes, settings.textureSize);
-  const canvas = renderBlockCanvas(
-    hanzi,
-    pronunciation,
-    background,
-    settings,
-    false,
-    outputSize,
-  ) as HTMLCanvasElement;
-  item.canvasWrap.replaceChildren(canvas);
-
-  const kicker = document.createElement('span');
-  kicker.className = 'preview-kicker';
-  kicker.textContent = `Example block · ${outputSize} × ${outputSize} px`;
-  const strong = document.createElement('strong');
-  strong.textContent = hanzi;
-  const pinyinLine = document.createElement('span');
-  pinyinLine.className = 'preview-pinyin';
-  pinyinLine.textContent = pronunciation ?? 'No pronunciation';
-  const source = document.createElement('span');
-  source.className = 'preview-source';
-  source.textContent =
-    item.block.edition === 'java'
-      ? `${item.block.namespace}:${item.block.baseName}.png`
-      : `${item.block.baseName}.png`;
-  item.meta.replaceChildren(kicker, strong, pinyinLine, source);
+  for (const item of previewItems) {
+    const hanzi = settings.script === 'traditional' ? item.block.hanziTraditional : item.block.hanzi;
+    const pronunciation = toPronunciation(hanzi, settings.pronunciation);
+    const background = settings.keepTextures ? item.background : null;
+    const outputSize = resolveTextureSize(item.block.textureBytes, settings.textureSize);
+    const canvas = renderBlockCanvas(
+      hanzi,
+      pronunciation,
+      background,
+      settings,
+      false,
+      outputSize,
+    ) as HTMLCanvasElement;
+    canvas.title = hanzi;
+    item.canvasWrap.replaceChildren(canvas);
+  }
 }
 
 function schedulePreviewRender(): void {
-  if (!previewItem) {
+  if (previewItems.length === 0) {
     return;
   }
   if (previewFrame) {
@@ -600,43 +602,52 @@ async function setupPreviews(tokenAtStart: number): Promise<void> {
   if (tokenAtStart !== analysisToken) {
     return;
   }
-  const block = pickPreviewBlock();
-  if (!block) {
+  const blocks = pickPreviewBlocks();
+  if (blocks.length === 0) {
     return;
   }
   elements.previewSection.hidden = false;
 
-  const wrap = document.createElement('div');
-  wrap.className = 'preview-item';
-  const canvasWrap = document.createElement('div');
-  canvasWrap.className = 'preview-canvas-wrap';
-  const meta = document.createElement('div');
-  meta.className = 'preview-meta';
-  wrap.append(canvasWrap, meta);
-  elements.previewGrid.append(wrap);
-  previewItem = { block, background: null, canvasWrap, meta };
+  const items: PreviewItem[] = blocks.map((block) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'preview-item';
+    const canvasWrap = document.createElement('div');
+    canvasWrap.className = 'preview-canvas-wrap';
+    wrap.append(canvasWrap);
+    elements.previewGrid.append(wrap);
+    return { block, background: null, canvasWrap };
+  });
+  previewItems = items;
 
-  try {
-    const image = await decodeImage(block.textureBytes);
-    if (token !== previewToken) {
-      disposeImage(image);
-      return;
-    }
-    previewItem.background = image;
-  } catch {
-    previewItem.background = null;
-  }
+  await Promise.all(
+    items.map(async (item) => {
+      try {
+        const image = await decodeImage(item.block.textureBytes);
+        if (token !== previewToken) {
+          disposeImage(image);
+          return;
+        }
+        item.background = image;
+      } catch {
+        item.background = null;
+      }
+    }),
+  );
   if (token !== previewToken) {
     return;
   }
-  const fontText = [
-    block.hanzi,
-    block.hanziTraditional,
-    toPronunciation(block.hanzi, 'pinyin') ?? '',
-    toPronunciation(block.hanziTraditional, 'pinyin') ?? '',
-    toPronunciation(block.hanzi, 'bopomofo') ?? '',
-    toPronunciation(block.hanziTraditional, 'bopomofo') ?? '',
-  ].join(' ');
+  const fontText = items
+    .map(({ block }) =>
+      [
+        block.hanzi,
+        block.hanziTraditional,
+        toPronunciation(block.hanzi, 'pinyin') ?? '',
+        toPronunciation(block.hanziTraditional, 'pinyin') ?? '',
+        toPronunciation(block.hanzi, 'bopomofo') ?? '',
+        toPronunciation(block.hanziTraditional, 'bopomofo') ?? '',
+      ].join(' '),
+    )
+    .join(' ');
   await ensureFonts(fontText);
   if (token !== previewToken) {
     return;
