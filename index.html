@@ -5,35 +5,44 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#b9382a" />
     <meta name="description" content="Generate a Minecraft 汉字 resource pack from your Java, Bedrock, or modded installation." />
-    <title>Hanzi Resource Pack Generator</title>
+    <title>汉字 Resource Pack Generator</title>
     <link rel="icon" type="image/png" href="./pack.png" />
   </head>
   <body>
+    <div class="page-backdrop" aria-hidden="true">
+      <img src="./showcase-blur.jpg" alt="" />
+    </div>
     <div class="page">
       <header class="hero">
         <div class="hero-main">
-          <div class="hero-mark" aria-hidden="true">汉</div>
+          <div class="hero-mark" aria-hidden="true">
+            <img class="hero-mark-bg" src="./workbench-side.png" alt="" />
+            <span>汉</span>
+          </div>
           <div class="hero-copy">
-            <h1>Hanzi Resource Pack Generator</h1>
+            <h1>汉字 Resource Pack Generator</h1>
             <p class="lede">
-              Turn your Minecraft installation into a resource pack that puts 汉字 on every block.
-              Java &amp; Bedrock, modpacks included.
+              Generate a Minecraft Resource pack with chinese words onto it to practice your chinese
             </p>
           </div>
         </div>
         <figure class="hero-showcase">
-          <img
-            src="./showcase.jpg"
-            width="1920"
-            height="1017"
-            alt="Minecraft world with blocks labeled with 汉字 and pinyin, such as 石头, 雪, and 工作台"
-          />
+          <img class="hero-showcase-blur" src="./showcase-hero-blur.jpg" alt="" aria-hidden="true" />
+          <div class="hero-showcase-focus">
+            <img
+              class="hero-showcase-zoom"
+              src="./showcase.jpg"
+              width="1920"
+              height="1017"
+              alt="Minecraft world with blocks labeled with 汉字 and pinyin, such as 石头, 雪, and 工作台"
+            />
+          </div>
         </figure>
       </header>
 
       <main class="layout">
         <div class="column">
-          <section class="panel" aria-labelledby="input-title">
+          <section class="panel input-panel" aria-labelledby="input-title">
             <div class="panel-head">
               <span class="step">1</span>
               <h2 id="input-title">Add Minecraft files</h2>
@@ -91,8 +100,10 @@
             <div id="sources" class="sources" hidden></div>
             <p id="scan-status" class="status-line" aria-live="polite"></p>
           </section>
+        </div>
 
-          <section class="panel" aria-labelledby="settings-title">
+        <div class="column">
+          <section class="panel settings-panel" aria-labelledby="settings-title">
             <div class="panel-head">
               <span class="step">2</span>
               <h2 id="settings-title">Settings</h2>
@@ -120,6 +131,11 @@
               </label>
             </div>
 
+            <div id="preview-section" class="preview-section" hidden>
+              <div class="section-label">Live example block</div>
+              <div id="preview-grid" class="preview-grid"></div>
+            </div>
+
             <div class="field-grid">
               <div class="field">
                 <label for="texture-size">Texture size</label>
@@ -127,6 +143,10 @@
                   <input id="texture-size" type="number" min="16" max="512" step="16" value="128" />
                   <span>px</span>
                 </div>
+                <small class="field-hint">
+                  128px is recommended as a minimum for legibility. If the input pack has textures that are larger
+                  this tool will not downsize them.
+                </small>
               </div>
               <div class="field">
                 <label for="text-opacity">Text opacity <output id="opacity-output" for="text-opacity">100%</output></label>
@@ -150,9 +170,7 @@
               </div>
             </details>
           </section>
-        </div>
 
-        <div class="column">
           <section class="panel output-panel" aria-labelledby="output-title">
             <div class="panel-head">
               <span class="step">3</span>
@@ -161,11 +179,6 @@
 
             <div id="analysis-summary" class="summary empty">
               Add files to analyze your Minecraft installation.
-            </div>
-
-            <div id="preview-section" class="preview-section" hidden>
-              <div class="section-label">Texture preview</div>
-              <div id="preview-grid" class="preview-grid"></div>
             </div>
 
             <div id="global-warnings" class="warnings" hidden></div>
@@ -186,7 +199,9 @@
 
       <footer class="footer">
         <span>Hanzi Resource Pack</span>
-        <span>Files never leave your device.</span>
+        <a href="https://github.com/WinterAlexander/HanziResourcePack" target="_blank" rel="noopener noreferrer">
+          Open source on GitHub
+        </a>
       </footer>
     </div>
 

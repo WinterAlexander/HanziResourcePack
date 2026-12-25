@@ -21,6 +21,31 @@ export async function ensureFonts(text: string): Promise<void> {
   }
 }
 
+export function getPngDimensions(bytes: Uint8Array): { width: number; height: number } | null {
+  if (bytes.length < 24) {
+    return null;
+  }
+  const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  for (let index = 0; index < signature.length; index++) {
+    if (bytes[index] !== signature[index]) {
+      return null;
+    }
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const width = view.getUint32(16, false);
+  const height = view.getUint32(20, false);
+  if (width === 0 || height === 0) {
+    return null;
+  }
+  return { width, height };
+}
+
+export function resolveTextureSize(bytes: Uint8Array, requestedSize: number): number {
+  const dimensions = getPngDimensions(bytes);
+  const inputSize = dimensions ? Math.max(dimensions.width, dimensions.height) : 0;
+  return Math.max(8, Math.round(requestedSize), inputSize);
+}
+
 export function createCanvas(size: number, offscreen: boolean): RenderCanvas {
   if (offscreen && typeof OffscreenCanvas !== 'undefined') {
     return new OffscreenCanvas(size, size);
@@ -119,8 +144,9 @@ export function renderBlockCanvas(
   background: CanvasImageSource | null,
   settings: Settings,
   offscreen = true,
+  outputSize?: number,
 ): RenderCanvas {
-  const size = Math.max(8, Math.min(1024, Math.round(settings.textureSize)));
+  const size = Math.max(8, Math.round(outputSize ?? settings.textureSize));
   const canvas = createCanvas(size, offscreen);
   const context = canvas.getContext('2d') as unknown as CanvasRenderingContext2D;
 
@@ -128,8 +154,7 @@ export function renderBlockCanvas(
   let useWhiteText = true;
 
   if (settings.keepTextures && background) {
-    context.imageSmoothingEnabled = true;
-    context.imageSmoothingQuality = 'high';
+    context.imageSmoothingEnabled = false;
     context.drawImage(background, 0, 0, size, size);
     useWhiteText = !isBackgroundLight(background);
   } else {

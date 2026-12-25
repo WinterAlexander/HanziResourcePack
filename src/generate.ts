@@ -7,6 +7,7 @@ import {
   disposeImage,
   ensureFonts,
   renderBlockCanvas,
+  resolveTextureSize,
 } from './render';
 import type { AnalysisResult, Edition, GeneratedPack, Settings } from './types';
 
@@ -145,7 +146,8 @@ export async function generatePack(
       }
     }
 
-    const canvas = renderBlockCanvas(block.hanzi, pinyin, background, settings, true);
+    const outputSize = resolveTextureSize(block.textureBytes, settings.textureSize);
+    const canvas = renderBlockCanvas(block.hanzi, pinyin, background, settings, true, outputSize);
     if (background) {
       disposeImage(background);
     }
