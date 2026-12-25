@@ -1224,8 +1224,8 @@ body {
 }
 
 .panel.is-locked {
-  filter: blur(4px) saturate(0.8);
-  opacity: 0.58;
+  filter: blur(1.4px) saturate(0.72);
+  opacity: 0.72;
   pointer-events: none;
   user-select: none;
 }
