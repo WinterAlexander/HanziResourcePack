@@ -55,22 +55,28 @@
               <div class="guide-head">
                 <div class="guide-heading">
                   <h3 id="guide-title">Where are my Minecraft files?</h3>
-                  <p>Pick the option that matches your setup, then drag that folder onto the box above.</p>
+                  <p>Pick your pack type and operating system, then drag that folder onto the box above.</p>
                 </div>
-                <div class="os-picker">
-                  <span id="os-detected" class="os-detected"></span>
-                  <div id="os-buttons" class="os-buttons" role="group" aria-label="Operating system">
-                    <button type="button" data-os="windows">Windows</button>
-                    <button type="button" data-os="macos">macOS</button>
-                    <button type="button" data-os="linux">Linux</button>
+                <div class="guide-controls">
+                  <label class="guide-select">
+                    <span>Pack type</span>
+                    <select id="pack-type">
+                      <option value="java-vanilla">Java vanilla</option>
+                      <option value="java-mods">Java mods / modpacks</option>
+                      <option value="bedrock">Bedrock</option>
+                    </select>
+                  </label>
+                  <div class="os-picker">
+                    <span id="os-detected" class="os-detected"></span>
+                    <div id="os-buttons" class="os-buttons" role="group" aria-label="Operating system">
+                      <button type="button" data-os="windows">Windows</button>
+                      <button type="button" data-os="macos">macOS</button>
+                      <button type="button" data-os="linux">Linux</button>
+                    </div>
                   </div>
                 </div>
               </div>
               <div id="picker-guide-cards" class="guide-cards"></div>
-              <p class="guide-foot">
-                Using a different launcher or modpack? Choose the launcher's main data folder, or select the instance
-                folder together with your Minecraft version jar.
-              </p>
             </section>
 
             <div id="sources" class="sources" hidden></div>

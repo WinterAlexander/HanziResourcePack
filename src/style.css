@@ -295,6 +295,46 @@ body {
   line-height: 1.4;
 }
 
+.guide-controls {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 9px 13px;
+}
+
+.guide-select {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.guide-select span {
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.guide-select select {
+  appearance: auto;
+  width: 100%;
+  max-width: 210px;
+  padding: 5px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.guide-select select:focus-visible {
+  outline: 2px solid rgba(185, 56, 42, 0.35);
+  outline-offset: 1px;
+}
+
 .os-picker {
   display: grid;
   justify-items: end;
@@ -474,13 +514,6 @@ body {
 
 .guide-note {
   margin: 5px 0 0;
-  color: var(--muted);
-  font-size: 0.72rem;
-  line-height: 1.4;
-}
-
-.guide-foot {
-  margin: 9px 2px 0;
   color: var(--muted);
   font-size: 0.72rem;
   line-height: 1.4;
@@ -1024,6 +1057,20 @@ body {
 
   .preview-grid {
     gap: 7px;
+  }
+
+  .guide-head {
+    display: grid;
+  }
+
+  .guide-controls {
+    display: grid;
+    justify-content: stretch;
+  }
+
+  .guide-select select {
+    width: 100%;
+    max-width: none;
   }
 
   .os-picker {

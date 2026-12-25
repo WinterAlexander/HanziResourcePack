@@ -33,6 +33,7 @@ const elements = {
   scanStatus: byId<HTMLParagraphElement>('scan-status'),
   osDetected: byId<HTMLSpanElement>('os-detected'),
   osButtons: byId<HTMLDivElement>('os-buttons'),
+  packType: byId<HTMLSelectElement>('pack-type'),
   guideCards: byId<HTMLDivElement>('picker-guide-cards'),
   packName: byId<HTMLInputElement>('pack-name'),
   includePinyin: byId<HTMLInputElement>('include-pinyin'),
@@ -72,6 +73,7 @@ const PREVIEW_NAMES = [
 ];
 
 type OperatingSystem = 'windows' | 'macos' | 'linux';
+type PackType = 'java-vanilla' | 'java-mods' | 'bedrock';
 
 interface GuidePath {
   value: string;
@@ -79,6 +81,7 @@ interface GuidePath {
 }
 
 interface GuideCard {
+  type: PackType;
   badge: string;
   badgeClass: string;
   title: string;
@@ -162,6 +165,7 @@ function getGuideCards(os: OperatingSystem): GuideCard[] {
 
   return [
     {
+      type: 'java-vanilla',
       badge: 'Java Edition',
       badgeClass: 'badge-java',
       title: 'Standard Minecraft Launcher',
@@ -171,6 +175,7 @@ function getGuideCards(os: OperatingSystem): GuideCard[] {
       note: 'Keep the whole folder so textures, mods, and the Chinese language files are all found.',
     },
     {
+      type: 'java-mods',
       badge: 'Java Edition',
       badgeClass: 'badge-java',
       title: 'Prism Launcher & modpacks',
@@ -180,6 +185,7 @@ function getGuideCards(os: OperatingSystem): GuideCard[] {
       note: 'Also works for MultiMC and other launchers: pick the folder that holds your modpack’s <code>mods</code> and <code>assets</code>. For a portable Prism install, pick its main folder.',
     },
     {
+      type: 'bedrock',
       badge: 'Bedrock Edition',
       badgeClass: 'badge-bedrock',
       title: 'Bedrock resource pack',
@@ -201,10 +207,9 @@ function renderPickerGuide(): void {
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
   });
-  const cards = getGuideCards(currentOS);
-  elements.guideCards.innerHTML = cards
-    .map(
-      (card) => `<article class="guide-card">
+  const card = getGuideCards(currentOS).find((candidate) => candidate.type === selectedPackType);
+  elements.guideCards.innerHTML = card
+    ? `<article class="guide-card">
         <div class="guide-card-head">
           <span class="guide-badge ${card.badgeClass}">${card.badge}</span>
           <h3>${card.title}</h3>
@@ -221,9 +226,8 @@ function renderPickerGuide(): void {
           .join('')}
         ${card.steps ? `<p class="guide-steps">${card.steps}</p>` : ''}
         ${card.note ? `<p class="guide-note">${card.note}</p>` : ''}
-      </article>`,
-    )
-    .join('');
+      </article>`
+    : '';
   elements.guideCards.querySelectorAll<HTMLButtonElement>('.copy-btn').forEach((button) => {
     button.addEventListener('click', () => void copyGuidePath(button));
   });
@@ -295,6 +299,7 @@ let previewToken = 0;
 let previewFrame = 0;
 const detectedOS = detectOperatingSystem();
 let currentOS: OperatingSystem = detectedOS;
+let selectedPackType: PackType = 'java-vanilla';
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => {
@@ -1058,6 +1063,14 @@ elements.osButtons.addEventListener('click', (event) => {
   }
   currentOS = os;
   renderPickerGuide();
+});
+
+elements.packType.addEventListener('change', () => {
+  const value = elements.packType.value;
+  if (value === 'java-vanilla' || value === 'java-mods' || value === 'bedrock') {
+    selectedPackType = value;
+    renderPickerGuide();
+  }
 });
 
 elements.generateButton.addEventListener('click', () => {
