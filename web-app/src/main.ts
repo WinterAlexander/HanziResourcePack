@@ -953,6 +953,8 @@ async function runAnalysis(): Promise<void> {
     }
     analysis = result;
     section1Complete = true;
+    analyzing = false;
+    updateGenerateButton();
     updateJavaVersionControl(result);
     for (const edition of ['java', 'bedrock'] as Edition[]) {
       if ((result.editions[edition]?.blocks.length ?? 0) > 0) {
