@@ -71,7 +71,7 @@ body {
 .hero {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(300px, 420px);
-  align-items: center;
+  align-items: stretch;
   gap: 24px;
   margin-bottom: 28px;
   padding: 4px 4px 0;
@@ -79,6 +79,7 @@ body {
 
 .hero-main {
   display: grid;
+  align-content: center;
   gap: 9px;
   min-width: 0;
   padding: 14px 16px;
