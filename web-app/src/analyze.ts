@@ -693,6 +693,7 @@ export async function analyzeSources(
   const looseAssetSources: SourceFile[] = [];
   const versionJsonSources: SourceFile[] = [];
   const mmcPackSources: SourceFile[] = [];
+  const instanceVersions = new Map<string, string>();
   const assetIndexSources: SourceFile[] = [];
   const assetObjectCandidates = new Map<string, SourceFile>();
 
@@ -774,6 +775,11 @@ export async function analyzeSources(
       const version = parse.parseMmcPack(text);
       if (version) {
         ctx.preferredVersions.add(version);
+        const path = parse.normalizePath(source.path || source.file.name);
+        const lowerPath = path.toLowerCase();
+        if (lowerPath.endsWith('/mmc-pack.json')) {
+          instanceVersions.set(lowerPath.slice(0, -'/mmc-pack.json'.length), version);
+        }
       }
     } catch {
       ctx.warnings.push(`Could not read ${basename(source.path)}.`);
@@ -802,6 +808,22 @@ export async function analyzeSources(
     }
   }
 
+  const activeVersion = chosenBase?.versionId ?? preferredVersionOverride ?? preferredVersionOf(ctx);
+  const belongsToInactiveInstance = (source: SourceFile): boolean => {
+    if (!activeVersion || instanceVersions.size === 0) {
+      return false;
+    }
+    const path = parse.normalizePath(source.path || source.file.name).toLowerCase();
+    for (const [instanceRoot, instanceVersion] of instanceVersions) {
+      if (path.startsWith(`${instanceRoot}/`)) {
+        return instanceVersion !== activeVersion;
+      }
+    }
+    return false;
+  };
+  const selectedModJars = modJars.filter((source) => !belongsToInactiveInstance(source));
+  const selectedArchives = archives.filter((source) => !belongsToInactiveInstance(source));
+
   const processFileArchive = async (source: SourceFile, options: ProcessOptions = {}): Promise<void> => {
     if (shouldCancel()) {
       throw abortError();
@@ -824,7 +846,7 @@ export async function analyzeSources(
     await processFileArchive(chosenBase.source, { baseVersionHint: chosenBase.versionId });
   }
 
-  for (const source of [...modJars, ...archives, ...standaloneArchives]) {
+  for (const source of [...selectedModJars, ...selectedArchives, ...standaloneArchives]) {
     await processFileArchive(source);
   }
 
