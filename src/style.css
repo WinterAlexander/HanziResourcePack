@@ -772,6 +772,10 @@ body {
   align-items: start;
 }
 
+.variant-grid {
+  margin-top: 14px;
+}
+
 .advanced {
   margin-top: 16px;
   padding-top: 14px;
