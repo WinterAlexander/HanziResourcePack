@@ -36,7 +36,7 @@
   --checker-b: #f5f8f4;
   --radius: 18px;
   --shadow: 0 18px 42px rgba(20, 37, 26, 0.18);
-  font-size: 17px;
+  font-size: 18px;
   font-family: "Noto Sans SC Variable", "Noto Sans SC", system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--ink);
   background: var(--paper);
@@ -164,7 +164,7 @@ body {
   margin: 0;
   max-width: 720px;
   color: #444957;
-  font-size: 1rem;
+  font-size: 17px;
   line-height: 1.55;
   text-align: center;
 }
