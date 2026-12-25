@@ -376,8 +376,9 @@ body {
   display: flex;
   align-items: flex-end;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 9px 13px;
+  width: 100%;
 }
 
 .guide-select {
@@ -1191,7 +1192,7 @@ body {
   }
 
   .os-picker {
-    justify-items: start;
+    justify-items: end;
   }
 }
 
