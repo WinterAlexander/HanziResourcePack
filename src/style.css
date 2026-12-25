@@ -1216,3 +1216,360 @@ body {
     justify-items: start;
   }
 }
+
+body[data-theme="oak"] {
+  --ink: #33261a;
+  --muted: #6e5a43;
+  --paper: #efe3cf;
+  --line: #d9c5a4;
+  --line-strong: #b99668;
+  --accent: #3e6b40;
+  --accent-dark: #2f5231;
+  --accent-rgb: 62, 107, 64;
+  --accent-soft: #e6f0df;
+  --gold: #c98d3f;
+  --good: #2f6840;
+  --good-soft: #e4f1e4;
+  --warn: #7c5216;
+  --warn-soft: #f7e9ca;
+  --surface-subtle: rgba(255, 249, 238, 0.62);
+  --surface-card: rgba(255, 251, 243, 0.78);
+  --surface-strong: rgba(255, 252, 245, 0.9);
+  --surface-hover: rgba(255, 253, 248, 0.96);
+  --field-bg: rgba(255, 252, 244, 0.88);
+  --segmented-bg: rgba(214, 190, 153, 0.55);
+  --code-bg: rgba(232, 216, 190, 0.65);
+  --panel-glaze: rgba(252, 244, 229, 0.8);
+  --hero-glaze: rgba(252, 245, 232, 0.88);
+  --panel-texture: url("./assets/textures/oak_planks.png");
+  --panel-border: #8d653c;
+  --panel-shadow: 0 16px 40px rgba(66, 45, 22, 0.22);
+  --button-text: #fffdf6;
+  --backdrop-a: rgba(246, 234, 213, 0.48);
+  --backdrop-b: rgba(239, 223, 195, 0.5);
+  --badge-java-bg: rgba(76, 107, 138, 0.18);
+  --badge-java-text: #2f4b6b;
+  --badge-bedrock-bg: rgba(63, 107, 63, 0.18);
+  --badge-bedrock-text: #2c5630;
+  --result-border: #a9c6a1;
+  --checker-a: #e5d9c4;
+  --checker-b: #f5ecdc;
+}
+
+body[data-theme="moss"] {
+  --ink: #1f3324;
+  --muted: #526a58;
+  --paper: #dfead8;
+  --line: #b8ccb5;
+  --line-strong: #8fa98a;
+  --accent: #3c6f46;
+  --accent-dark: #2a5233;
+  --accent-rgb: 60, 111, 70;
+  --accent-soft: #dfeedf;
+  --gold: #b98a3d;
+  --good: #2e6540;
+  --good-soft: #dff0e2;
+  --warn: #73541a;
+  --warn-soft: #f3e8c8;
+  --surface-subtle: rgba(244, 251, 239, 0.6);
+  --surface-card: rgba(249, 254, 245, 0.78);
+  --surface-strong: rgba(252, 255, 249, 0.9);
+  --surface-hover: rgba(254, 255, 252, 0.96);
+  --field-bg: rgba(247, 253, 242, 0.88);
+  --segmented-bg: rgba(190, 212, 185, 0.55);
+  --code-bg: rgba(212, 229, 207, 0.65);
+  --panel-glaze: rgba(233, 244, 228, 0.8);
+  --hero-glaze: rgba(238, 247, 233, 0.88);
+  --panel-texture: url("./assets/textures/mossy_cobblestone.png");
+  --panel-border: #5d7858;
+  --panel-shadow: 0 16px 40px rgba(35, 55, 35, 0.24);
+  --button-text: #f8fff4;
+  --backdrop-a: rgba(226, 240, 220, 0.5);
+  --backdrop-b: rgba(214, 232, 207, 0.52);
+  --badge-java-bg: rgba(74, 105, 122, 0.18);
+  --badge-java-text: #2e4b57;
+  --badge-bedrock-bg: rgba(54, 109, 66, 0.18);
+  --badge-bedrock-text: #255833;
+  --result-border: #a2c2a3;
+  --checker-a: #d5e2d0;
+  --checker-b: #edf5e8;
+}
+
+body[data-theme="spruce"] {
+  --ink: #f6ead6;
+  --muted: #cdbc9f;
+  --paper: #24180f;
+  --line: #654b33;
+  --line-strong: #8a6844;
+  --accent: #e0a64f;
+  --accent-dark: #b5792f;
+  --accent-rgb: 224, 166, 79;
+  --accent-soft: #4a3520;
+  --gold: #e0a64f;
+  --good: #a7d8a1;
+  --good-soft: #2b3a26;
+  --warn: #e6b35e;
+  --warn-soft: #44331c;
+  --surface-subtle: rgba(42, 29, 19, 0.66);
+  --surface-card: rgba(52, 36, 24, 0.72);
+  --surface-strong: rgba(64, 45, 30, 0.86);
+  --surface-hover: rgba(80, 57, 38, 0.92);
+  --field-bg: rgba(28, 19, 12, 0.68);
+  --segmented-bg: rgba(24, 16, 10, 0.6);
+  --code-bg: rgba(20, 13, 8, 0.55);
+  --panel-glaze: rgba(30, 20, 13, 0.76);
+  --hero-glaze: rgba(32, 22, 15, 0.84);
+  --panel-texture: url("./assets/textures/spruce_planks.png");
+  --panel-border: #7b5838;
+  --panel-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
+  --button-text: #2b1b0e;
+  --backdrop-a: rgba(24, 16, 10, 0.55);
+  --backdrop-b: rgba(20, 13, 8, 0.66);
+  --badge-java-bg: rgba(126, 164, 204, 0.2);
+  --badge-java-text: #bcd6f1;
+  --badge-bedrock-bg: rgba(122, 176, 128, 0.2);
+  --badge-bedrock-text: #c3e6c4;
+  --result-border: #4d6746;
+  --checker-a: #3a2b1e;
+  --checker-b: #4a3827;
+}
+
+body[data-theme] {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+body[data-theme="spruce"] {
+  color-scheme: dark;
+}
+
+body[data-theme] .step {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+body[data-theme] .page-backdrop::after {
+  background:
+    radial-gradient(900px 560px at 12% 0%, var(--backdrop-a), transparent 66%),
+    linear-gradient(var(--backdrop-b), var(--backdrop-b));
+}
+
+body[data-theme] .panel,
+body[data-theme] .hero-main {
+  background-color: transparent;
+  background-image:
+    linear-gradient(var(--panel-glaze), var(--panel-glaze)),
+    var(--panel-texture);
+  background-size: auto, 64px 64px;
+  background-repeat: repeat;
+  border-color: var(--panel-border);
+  box-shadow: var(--panel-shadow);
+  backdrop-filter: none;
+}
+
+body[data-theme] .hero-main {
+  background-image:
+    linear-gradient(var(--hero-glaze), var(--hero-glaze)),
+    var(--panel-texture);
+}
+
+body[data-theme] .lede,
+body[data-theme] .guide-what,
+body[data-theme] .guide-steps,
+body[data-theme] .field > label,
+body[data-theme] .toggle-copy strong,
+body[data-theme] .advanced summary,
+body[data-theme] .summary,
+body[data-theme] .edition-card,
+body[data-theme] .preview-meta strong {
+  color: var(--ink);
+}
+
+body[data-theme] .dropzone {
+  background: var(--surface-subtle);
+  border-color: var(--line-strong);
+}
+
+body[data-theme] .dropzone:hover,
+body[data-theme] .dropzone:focus-visible {
+  background: var(--surface-hover);
+  border-color: var(--accent);
+}
+
+body[data-theme] .dropzone.dragover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+body[data-theme] .drop-icon {
+  background: var(--surface-strong);
+  border-color: var(--line);
+  color: var(--accent);
+}
+
+body[data-theme] .btn.primary {
+  background: linear-gradient(180deg, var(--accent), var(--accent-dark));
+  color: var(--button-text);
+  box-shadow: 0 8px 18px rgba(var(--accent-rgb), 0.23);
+}
+
+body[data-theme] .btn.primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, var(--accent), var(--accent-dark));
+  filter: brightness(0.94);
+}
+
+body[data-theme] .btn.secondary,
+body[data-theme] .copy-btn,
+body[data-theme] .os-buttons button.active,
+body[data-theme] .chip,
+body[data-theme] .pill,
+body[data-theme] .stat,
+body[data-theme] .result-card {
+  background: var(--surface-strong);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+body[data-theme] .btn.secondary:hover,
+body[data-theme] .copy-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+body[data-theme] .copy-btn.copied {
+  background: var(--good-soft);
+  border-color: var(--good);
+  color: var(--good);
+}
+
+body[data-theme] .picker-guide,
+body[data-theme] .sources,
+body[data-theme] .summary,
+body[data-theme] .preview-section {
+  background: var(--surface-subtle);
+  border-color: var(--line);
+}
+
+body[data-theme] .guide-card {
+  background: var(--surface-card);
+  border-color: var(--line);
+}
+
+body[data-theme] .guide-badge.badge-java {
+  background: var(--badge-java-bg);
+  color: var(--badge-java-text);
+}
+
+body[data-theme] .guide-badge.badge-bedrock {
+  background: var(--badge-bedrock-bg);
+  color: var(--badge-bedrock-text);
+}
+
+body[data-theme] .guide-what code,
+body[data-theme] .guide-note code {
+  background: var(--code-bg);
+  color: var(--ink);
+}
+
+body[data-theme] .path-row code,
+body[data-theme] .guide-select select,
+body[data-theme] .field input[type="text"],
+body[data-theme] .field input[type="number"],
+body[data-theme] .field select {
+  background: var(--field-bg);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+body[data-theme] .field input::placeholder {
+  color: var(--muted);
+}
+
+body[data-theme] .field input[type="text"]:focus,
+body[data-theme] .field input[type="number"]:focus,
+body[data-theme] .field select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.18);
+}
+
+body[data-theme] .os-buttons {
+  background: var(--segmented-bg);
+  border-color: var(--line);
+}
+
+body[data-theme] .os-buttons button {
+  color: var(--muted);
+}
+
+body[data-theme] .os-buttons button:hover,
+body[data-theme] .os-buttons button.active {
+  color: var(--accent);
+}
+
+body[data-theme] .toggle-list,
+body[data-theme] .toggle-row + .toggle-row,
+body[data-theme] .advanced,
+body[data-theme] .edition-card + .edition-card {
+  border-color: var(--line);
+}
+
+body[data-theme] .field input[type="range"],
+body[data-theme] .toggle-row input[type="checkbox"],
+body[data-theme] .edition-check input {
+  accent-color: var(--accent);
+}
+
+body[data-theme] .preview-canvas-wrap {
+  border-color: var(--line-strong);
+  background:
+    repeating-conic-gradient(var(--checker-a) 0% 25%, var(--checker-b) 0% 50%) 50% / 14px 14px;
+}
+
+body[data-theme] .preview-pinyin {
+  color: var(--muted);
+}
+
+body[data-theme] .warnings {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+body[data-theme] .spinner {
+  border-color: var(--line);
+  border-top-color: var(--accent);
+}
+
+body[data-theme] .progress-track {
+  background: var(--line);
+}
+
+body[data-theme] .result-card {
+  border-color: var(--result-border);
+  background: var(--good-soft);
+}
+
+body[data-theme] .result-card span {
+  color: var(--good);
+}
+
+body[data-theme] .link-btn,
+body[data-theme] .summary-error {
+  color: var(--accent);
+}
+
+body[data-theme] .footer-pill a {
+  color: var(--accent-dark);
+}
+
+body[data-theme] .btn:focus-visible,
+body[data-theme] .copy-btn:focus-visible,
+body[data-theme] .os-buttons button:focus-visible,
+body[data-theme] .guide-select select:focus-visible {
+  outline-color: var(--accent);
+}
+
+.theme-field {
+  margin-top: 14px;
+}
