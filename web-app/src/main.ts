@@ -40,6 +40,9 @@ const elements = {
   osButtons: byId<HTMLDivElement>('os-buttons'),
   packType: byId<HTMLSelectElement>('pack-type'),
   guideCards: byId<HTMLDivElement>('picker-guide-cards'),
+  settingsPanel: byId<HTMLElement>('settings-panel'),
+  outputPanel: byId<HTMLElement>('output-panel'),
+  settingsDoneButton: byId<HTMLButtonElement>('settings-done-btn'),
   packName: byId<HTMLInputElement>('pack-name'),
   javaVersionField: byId<HTMLDivElement>('java-version-field'),
   javaVersion: byId<HTMLSelectElement>('java-version'),
@@ -372,6 +375,8 @@ let analysis: AnalysisResult | null = null;
 let analysisToken = 0;
 let analyzing = false;
 let generating = false;
+let section1Complete = false;
+let section2Complete = false;
 let packFormatTouched = false;
 const selectedEditions = new Set<Edition>();
 let previewItems: PreviewItem[] = [];
@@ -488,13 +493,30 @@ function updatePackFormatHint(): void {
   }
 }
 
+function updateSectionLocks(): void {
+  const settingsLocked = !section1Complete;
+  const outputLocked = !section1Complete || !section2Complete;
+  elements.settingsPanel.classList.toggle('is-locked', settingsLocked);
+  elements.outputPanel.classList.toggle('is-locked', outputLocked);
+  elements.settingsPanel.toggleAttribute('inert', settingsLocked);
+  elements.outputPanel.toggleAttribute('inert', outputLocked);
+  elements.settingsPanel.setAttribute('aria-disabled', String(settingsLocked));
+  elements.outputPanel.setAttribute('aria-disabled', String(outputLocked));
+  elements.settingsDoneButton.disabled = settingsLocked || analyzing || generating || section2Complete;
+  elements.settingsDoneButton.textContent = section2Complete
+    ? 'Settings confirmed'
+    : 'Continue to generate';
+}
+
 function updateGenerateButton(): void {
+  updateSectionLocks();
   const hasBlocks =
     analysis !== null &&
     [...selectedEditions].some(
       (edition) => (analysis?.editions[edition]?.blocks.length ?? 0) > 0,
     );
-  elements.generateButton.disabled = analyzing || generating || !hasBlocks;
+  elements.generateButton.disabled =
+    analyzing || generating || !hasBlocks || !section1Complete || !section2Complete;
   elements.generateButton.textContent = generating
     ? 'Generating…'
     : analyzing
@@ -861,6 +883,8 @@ function clearSources(): void {
   analysis = null;
   selectedEditions.clear();
   selectedJavaVersion = null;
+  section1Complete = false;
+  section2Complete = false;
   packFormatTouched = false;
   analyzing = false;
   elements.javaVersionField.hidden = true;
@@ -891,7 +915,10 @@ async function runAnalysis(): Promise<void> {
   const token = ++analysisToken;
   analysis = null;
   selectedEditions.clear();
+  section1Complete = false;
+  section2Complete = false;
   analyzing = false;
+  updateSectionLocks();
   clearPreviews();
   clearResults();
   elements.globalWarnings.hidden = true;
@@ -925,6 +952,7 @@ async function runAnalysis(): Promise<void> {
       return;
     }
     analysis = result;
+    section1Complete = true;
     updateJavaVersionControl(result);
     for (const edition of ['java', 'bedrock'] as Edition[]) {
       if ((result.editions[edition]?.blocks.length ?? 0) > 0) {
@@ -959,7 +987,7 @@ async function runAnalysis(): Promise<void> {
 }
 
 async function generateSelected(): Promise<void> {
-  if (!analysis || generating) {
+  if (!analysis || generating || !section1Complete || !section2Complete) {
     return;
   }
   const editions = (['java', 'bedrock'] as Edition[]).filter(
@@ -1183,6 +1211,14 @@ elements.javaVersion.addEventListener('change', () => {
   if (sourceFiles.length > 0) {
     void runAnalysis();
   }
+});
+
+elements.settingsDoneButton.addEventListener('click', () => {
+  if (!section1Complete || analyzing) {
+    return;
+  }
+  section2Complete = true;
+  updateGenerateButton();
 });
 
 elements.osButtons.addEventListener('click', (event) => {

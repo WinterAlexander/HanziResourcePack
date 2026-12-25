@@ -100,7 +100,7 @@
         </div>
 
         <div class="column">
-          <section class="panel settings-panel" aria-labelledby="settings-title">
+          <section class="panel settings-panel is-locked" id="settings-panel" aria-labelledby="settings-title" inert aria-disabled="true">
             <div class="panel-head">
               <span class="step">2</span>
               <h2 id="settings-title">Settings</h2>
@@ -190,9 +190,13 @@
                 </div>
               </div>
             </details>
+
+            <button id="settings-done-btn" class="btn primary wide" type="button" disabled>
+              Continue to generate
+            </button>
           </section>
 
-          <section class="panel output-panel" aria-labelledby="output-title">
+          <section class="panel output-panel is-locked" id="output-panel" aria-labelledby="output-title" inert aria-disabled="true">
             <div class="panel-head">
               <span class="step">3</span>
               <h2 id="output-title">Generate</h2>

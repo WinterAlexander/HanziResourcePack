@@ -1220,6 +1220,14 @@ body {
   border-color: var(--panel-border);
   box-shadow: 0 18px 42px rgba(20, 37, 26, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.75);
   backdrop-filter: blur(10px);
+  transition: filter 180ms ease, opacity 180ms ease;
+}
+
+.panel.is-locked {
+  filter: blur(4px) saturate(0.8);
+  opacity: 0.58;
+  pointer-events: none;
+  user-select: none;
 }
 
 .step {
