@@ -107,11 +107,11 @@ interface GuideCard {
 
 const FOLDER_STEPS: Record<OperatingSystem, string> = {
   windows:
-    'Open File Explorer, paste the path into the address bar, press Enter, then drag the folder onto the box above.',
+    'Click Copy path, open File Explorer, press Ctrl + L, paste, and press Enter. Press Alt + Up to go to the parent folder, then drag the folder onto the box above (or use Choose folder).',
   macos:
-    'In Finder press ⌘ + Shift + G, paste the path, press Enter, then drag the folder onto the box above.',
+    'Click Copy path, open Finder, press ⌘ + Shift + G, paste, and press Enter. Press ⌘ + Up to go to the parent folder, then drag the folder onto the box above (or use Choose folder).',
   linux:
-    'In your file manager press Ctrl + L, paste the path, press Enter, then drag the folder onto the box above.',
+    'Click Copy path, open your file manager, press Ctrl + L, paste, and press Enter. Press Ctrl + H to show hidden folders if needed, press Alt + Up to go to the parent folder, then drag the folder onto the box above (or use Choose folder).',
 };
 
 function detectOperatingSystem(): OperatingSystem {
@@ -222,8 +222,8 @@ function getGuideCards(os: OperatingSystem): GuideCard[] {
       title: 'MultiMC',
       what: 'Choose the MultiMC folder that contains <code>instances</code>, <code>assets</code>, and <code>libraries</code>.',
       paths: multimcPaths[os],
-      steps,
-      note: 'MultiMC is often portable: on Windows choose the folder where MultiMC was extracted.',
+      steps: multimcPaths[os].length > 0 ? steps : undefined,
+      note: 'MultiMC is often portable: on Windows choose the folder where MultiMC was extracted (the folder containing the MultiMC app and <code>instances</code>).',
     },
     {
       type: 'java-modrinth',
@@ -250,7 +250,7 @@ function getGuideCards(os: OperatingSystem): GuideCard[] {
       badge: 'Java Edition',
       badgeClass: 'badge-java',
       title: 'Other launcher / modpack',
-      what: 'Choose your launcher’s main data folder, or drop an extracted modpack/instance folder or modpack <code>.zip</code>.',
+      what: 'Choose your launcher’s main data folder, or drop an extracted modpack/instance folder or modpack <code>.zip</code>. Most launchers have an “Open Folder” button on the instance.',
       paths: [],
       note: 'Works with ATLauncher, GDLauncher, custom launcher folders, and modpack archives. If vanilla blocks are missing, also add your Minecraft version jar or assets folder.',
     },
