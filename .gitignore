@@ -1,5 +1,3 @@
-node_modules/
-dist/
 target/
 !.mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
