@@ -88,7 +88,7 @@ body {
   align-items: stretch;
   gap: 24px;
   margin-bottom: 28px;
-  padding: 4px 4px 0;
+  padding: 0;
 }
 
 .hero-main {
