@@ -88,7 +88,12 @@ body {
   align-items: stretch;
   gap: 24px;
   margin-bottom: 28px;
-  padding: 0;
+  padding: 16px 20px;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: 22px;
+  background: rgba(252, 254, 250, 0.93);
+  box-shadow: 0 16px 36px rgba(20, 37, 26, 0.18);
+  backdrop-filter: blur(10px);
 }
 
 .hero-main {
@@ -97,11 +102,6 @@ body {
   justify-items: center;
   gap: 9px;
   min-width: 0;
-  padding: 16px 20px;
-  border: 1px solid rgba(255, 255, 255, 0.65);
-  border-radius: 22px;
-  background: rgba(248, 244, 236, 0.86);
-  box-shadow: 0 12px 30px rgba(66, 50, 30, 0.09);
   text-align: center;
 }
 
@@ -144,10 +144,9 @@ body {
   min-width: 0;
   aspect-ratio: 1920 / 1017;
   overflow: hidden;
-  border: 1px solid rgba(212, 204, 188, 0.95);
-  border-radius: 18px;
+  border: 0;
+  border-radius: 14px;
   background: #1d2228;
-  box-shadow: 0 16px 36px rgba(66, 50, 30, 0.16);
 }
 
 .hero-showcase-zoom {
@@ -1124,7 +1123,8 @@ body {
 @media (max-width: 900px) {
   .hero {
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
+    gap: 14px;
+    padding: 14px;
   }
 
   .layout {
@@ -1191,12 +1191,6 @@ body {
 
 .page-backdrop::after {
   content: none;
-}
-
-.hero-main {
-  background: rgba(252, 254, 250, 0.93);
-  border-color: rgba(255, 255, 255, 0.8);
-  box-shadow: 0 16px 36px rgba(20, 37, 26, 0.18);
 }
 
 .hero-title {
