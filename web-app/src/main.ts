@@ -205,7 +205,6 @@ function getGuideCards(os: OperatingSystem): GuideCard[] {
       what: '',
       paths: defaultJavaPaths[os],
       steps,
-      note: 'Keep the whole folder so textures, mods, and the Chinese language files are all found.',
     },
     {
       type: 'java-prism',
