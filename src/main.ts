@@ -107,11 +107,11 @@ interface GuideCard {
 
 const FOLDER_STEPS: Record<OperatingSystem, string> = {
   windows:
-    'Click Copy path, open File Explorer, press Ctrl + L, paste, and press Enter. Press Alt + Up to go to the parent folder, then drag the folder onto the box above (or use Choose folder).',
+    'Click Choose folder, paste the path into the folder picker’s address bar, press Enter, then click Select Folder.',
   macos:
-    'Click Copy path, open Finder, press ⌘ + Shift + G, paste, and press Enter. Press ⌘ + Up to go to the parent folder, then drag the folder onto the box above (or use Choose folder).',
+    'Click Choose folder, press ⌘ + Shift + G, paste the path, press Enter, then confirm the folder selection.',
   linux:
-    'Click Copy path, open your file manager, press Ctrl + L, paste, and press Enter. Press Ctrl + H to show hidden folders if needed, press Alt + Up to go to the parent folder, then drag the folder onto the box above (or use Choose folder).',
+    'Click Choose folder, press Ctrl + L, paste the path, press Enter, then confirm the folder selection.',
 };
 
 function detectOperatingSystem(): OperatingSystem {
