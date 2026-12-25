@@ -31,6 +31,9 @@ const elements = {
   filesInput: byId<HTMLInputElement>('files-input'),
   sources: byId<HTMLDivElement>('sources'),
   scanStatus: byId<HTMLParagraphElement>('scan-status'),
+  osDetected: byId<HTMLSpanElement>('os-detected'),
+  osButtons: byId<HTMLDivElement>('os-buttons'),
+  guideCards: byId<HTMLDivElement>('picker-guide-cards'),
   packName: byId<HTMLInputElement>('pack-name'),
   includePinyin: byId<HTMLInputElement>('include-pinyin'),
   hardMode: byId<HTMLInputElement>('hard-mode'),
@@ -68,6 +71,210 @@ const PREVIEW_NAMES = [
   'oak_planks',
 ];
 
+type OperatingSystem = 'windows' | 'macos' | 'linux';
+
+interface GuidePath {
+  value: string;
+  label?: string;
+}
+
+interface GuideCard {
+  badge: string;
+  badgeClass: string;
+  title: string;
+  what: string;
+  paths: GuidePath[];
+  steps?: string;
+  note?: string;
+}
+
+const OS_LABELS: Record<OperatingSystem, string> = {
+  windows: 'Windows',
+  macos: 'macOS',
+  linux: 'Linux',
+};
+
+const FOLDER_STEPS: Record<OperatingSystem, string> = {
+  windows:
+    'Open File Explorer, paste the path into the address bar, press Enter, then drag the folder onto the box above.',
+  macos:
+    'In Finder press ⌘ + Shift + G, paste the path, press Enter, then drag the folder onto the box above.',
+  linux:
+    'In your file manager press Ctrl + L, paste the path, press Enter, then drag the folder onto the box above.',
+};
+
+function detectOperatingSystem(): OperatingSystem {
+  const navigatorWithHints = navigator as Navigator & { userAgentData?: { platform?: string } };
+  const platform = (navigatorWithHints.userAgentData?.platform || navigator.platform || '').toLowerCase();
+  const userAgent = (navigator.userAgent || '').toLowerCase();
+  if (platform.includes('win') || userAgent.includes('windows')) {
+    return 'windows';
+  }
+  if (platform.includes('mac') || userAgent.includes('mac os x') || userAgent.includes('macintosh')) {
+    return 'macos';
+  }
+  return 'linux';
+}
+
+function getGuideCards(os: OperatingSystem): GuideCard[] {
+  const defaultJavaPaths: Record<OperatingSystem, GuidePath[]> = {
+    windows: [{ value: '%APPDATA%\\.minecraft' }],
+    macos: [{ value: '~/Library/Application Support/minecraft' }],
+    linux: [{ value: '~/.minecraft' }],
+  };
+  const prismPaths: Record<OperatingSystem, GuidePath[]> = {
+    windows: [{ value: '%APPDATA%\\PrismLauncher' }],
+    macos: [{ value: '~/Library/Application Support/PrismLauncher' }],
+    linux: [
+      { value: '~/.local/share/PrismLauncher' },
+      {
+        value: '~/.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher',
+        label: 'Flatpak',
+      },
+    ],
+  };
+  const bedrockPaths: Record<OperatingSystem, GuidePath[]> = {
+    windows: [
+      {
+        value: '%APPDATA%\\Minecraft Bedrock\\Users\\Shared\\games\\com.mojang\\resource_packs',
+        label: 'New (1.21.120+)',
+      },
+      {
+        value:
+          '%LOCALAPPDATA%\\Packages\\Microsoft.MinecraftUWP_8wekyb3d8bbwe\\LocalState\\games\\com.mojang\\resource_packs',
+        label: 'Older versions',
+      },
+    ],
+    macos: [],
+    linux: [],
+  };
+  const bedrockNotes: Record<OperatingSystem, string> = {
+    windows:
+      'Look for the <code>vanilla</code> pack or another full resource pack inside <code>resource_packs</code>.',
+    macos:
+      'Minecraft Bedrock is not available natively on macOS. If you have a Bedrock resource pack folder or a <code>.mcpack</code> / <code>.zip</code> copy, drop it here.',
+    linux:
+      'Minecraft Bedrock is not available natively on Linux. If you have a Bedrock resource pack folder or a <code>.mcpack</code> / <code>.zip</code> copy, drop it here.',
+  };
+
+  const steps = FOLDER_STEPS[os];
+  const javaFolderName = os === 'macos' ? 'minecraft' : '.minecraft';
+
+  return [
+    {
+      badge: 'Java Edition',
+      badgeClass: 'badge-java',
+      title: 'Standard Minecraft Launcher',
+      what: `Choose the whole <code>${javaFolderName}</code> folder — not a single file.`,
+      paths: defaultJavaPaths[os],
+      steps,
+      note: 'Keep the whole folder so textures, mods, and the Chinese language files are all found.',
+    },
+    {
+      badge: 'Java Edition',
+      badgeClass: 'badge-java',
+      title: 'Prism Launcher & modpacks',
+      what: "Choose the launcher's main data folder. It contains <code>instances</code>, <code>assets</code>, and <code>libraries</code>.",
+      paths: prismPaths[os],
+      steps,
+      note: 'Also works for MultiMC and other launchers: pick the folder that holds your modpack’s <code>mods</code> and <code>assets</code>. For a portable Prism install, pick its main folder.',
+    },
+    {
+      badge: 'Bedrock Edition',
+      badgeClass: 'badge-bedrock',
+      title: 'Bedrock resource pack',
+      what: 'Choose a Bedrock resource pack folder, or drop a <code>.mcpack</code> / <code>.zip</code> copy of the vanilla pack. It needs <code>manifest.json</code>, <code>textures/blocks</code>, and <code>texts/zh_CN.lang</code>.',
+      paths: bedrockPaths[os],
+      steps: bedrockPaths[os].length > 0 ? steps : undefined,
+      note: bedrockNotes[os],
+    },
+  ];
+}
+
+function renderPickerGuide(): void {
+  elements.osDetected.textContent =
+    currentOS === detectedOS
+      ? `Detected: ${OS_LABELS[detectedOS]}`
+      : `Showing: ${OS_LABELS[currentOS]}`;
+  elements.osButtons.querySelectorAll<HTMLButtonElement>('button[data-os]').forEach((button) => {
+    const active = button.dataset.os === currentOS;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+  const cards = getGuideCards(currentOS);
+  elements.guideCards.innerHTML = cards
+    .map(
+      (card) => `<article class="guide-card">
+        <div class="guide-card-head">
+          <span class="guide-badge ${card.badgeClass}">${card.badge}</span>
+          <h3>${card.title}</h3>
+        </div>
+        <p class="guide-what">${card.what}</p>
+        ${card.paths
+          .map(
+            (path) => `<div class="path-row">
+              ${path.label ? `<span class="path-label">${path.label}</span>` : ''}
+              <code>${path.value}</code>
+              <button type="button" class="copy-btn">Copy path</button>
+            </div>`,
+          )
+          .join('')}
+        ${card.steps ? `<p class="guide-steps">${card.steps}</p>` : ''}
+        ${card.note ? `<p class="guide-note">${card.note}</p>` : ''}
+      </article>`,
+    )
+    .join('');
+  elements.guideCards.querySelectorAll<HTMLButtonElement>('.copy-btn').forEach((button) => {
+    button.addEventListener('click', () => void copyGuidePath(button));
+  });
+}
+
+async function copyGuidePath(button: HTMLButtonElement): Promise<void> {
+  const code = button.closest('.path-row')?.querySelector('code');
+  const text = code?.textContent ?? '';
+  if (!code || !text) {
+    return;
+  }
+  let copied = false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    }
+  } catch {
+    copied = false;
+  }
+  if (!copied) {
+    try {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.append(area);
+      area.select();
+      copied = document.execCommand('copy');
+      area.remove();
+    } catch {
+      copied = false;
+    }
+  }
+  if (!copied) {
+    const selection = window.getSelection();
+    if (selection) {
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+  }
+  button.textContent = copied ? 'Copied!' : 'Selected — copy it';
+  button.classList.toggle('copied', copied);
+  window.setTimeout(() => {
+    button.textContent = 'Copy path';
+    button.classList.remove('copied');
+  }, 1500);
+}
+
 interface PreviewItem {
   block: BlockEntry;
   background: CanvasImageSource | null;
@@ -86,6 +293,8 @@ const selectedEditions = new Set<Edition>();
 let previewItems: PreviewItem[] = [];
 let previewToken = 0;
 let previewFrame = 0;
+const detectedOS = detectOperatingSystem();
+let currentOS: OperatingSystem = detectedOS;
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => {
@@ -838,10 +1047,24 @@ elements.javaPackFormat.addEventListener('input', () => {
   updatePackFormatHint();
 });
 
+elements.osButtons.addEventListener('click', (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLButtonElement)) {
+    return;
+  }
+  const os = target.dataset.os;
+  if (os !== 'windows' && os !== 'macos' && os !== 'linux') {
+    return;
+  }
+  currentOS = os;
+  renderPickerGuide();
+});
+
 elements.generateButton.addEventListener('click', () => {
   void generateSelected();
 });
 
+renderPickerGuide();
 updateOpacityOutput();
 updatePackFormatHint();
 updateGenerateButton();

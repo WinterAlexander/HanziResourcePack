@@ -38,23 +38,40 @@
               aria-label="Drop Minecraft files or folders here"
             >
               <div class="drop-icon" aria-hidden="true">↓</div>
-              <p class="drop-title">Drop your Minecraft files or folders here</p>
+              <p class="drop-title">Drag your Minecraft folder here</p>
               <p class="drop-hint">
-                .minecraft, Prism Launcher, modpacks, version jars, or Bedrock resource packs
+                Or use the buttons below. Choose the whole folder, not a single file.
               </p>
               <div class="drop-actions">
                 <button id="pick-folder" class="btn secondary" type="button">Choose folder</button>
-                <button id="pick-files" class="btn secondary" type="button">Choose files</button>
+                <button id="pick-files" class="btn secondary" type="button">Choose archive</button>
               </div>
             </div>
 
             <input id="folder-input" type="file" webkitdirectory multiple hidden />
             <input id="files-input" type="file" multiple hidden accept=".jar,.zip,.mcpack,.mcaddon" />
 
-            <p class="install-hint">
-              Java tip: choose the whole .minecraft or launcher data folder so assets/indexes and assets/objects are
-              included. Modpacks work as folders or zips.
-            </p>
+            <section class="picker-guide" aria-labelledby="guide-title">
+              <div class="guide-head">
+                <div class="guide-heading">
+                  <h3 id="guide-title">Where are my Minecraft files?</h3>
+                  <p>Pick the option that matches your setup, then drag that folder onto the box above.</p>
+                </div>
+                <div class="os-picker">
+                  <span id="os-detected" class="os-detected"></span>
+                  <div id="os-buttons" class="os-buttons" role="group" aria-label="Operating system">
+                    <button type="button" data-os="windows">Windows</button>
+                    <button type="button" data-os="macos">macOS</button>
+                    <button type="button" data-os="linux">Linux</button>
+                  </div>
+                </div>
+              </div>
+              <div id="picker-guide-cards" class="guide-cards"></div>
+              <p class="guide-foot">
+                Using a different launcher or modpack? Choose the launcher's main data folder, or select the instance
+                folder together with your Minecraft version jar.
+              </p>
+            </section>
 
             <div id="sources" class="sources" hidden></div>
             <p id="scan-status" class="status-line" aria-live="polite"></p>
