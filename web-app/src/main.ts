@@ -41,6 +41,7 @@ const elements = {
   packType: byId<HTMLSelectElement>('pack-type'),
   guideCards: byId<HTMLDivElement>('picker-guide-cards'),
   settingsPanel: byId<HTMLElement>('settings-panel'),
+  outputPanel: byId<HTMLElement>('output-panel'),
   packName: byId<HTMLInputElement>('pack-name'),
   javaVersionField: byId<HTMLDivElement>('java-version-field'),
   javaVersion: byId<HTMLSelectElement>('java-version'),
@@ -491,10 +492,13 @@ function updatePackFormatHint(): void {
 }
 
 function updateSectionLocks(): void {
-  const settingsLocked = !section1Complete;
-  elements.settingsPanel.classList.toggle('is-locked', settingsLocked);
-  elements.settingsPanel.toggleAttribute('inert', settingsLocked);
-  elements.settingsPanel.setAttribute('aria-disabled', String(settingsLocked));
+  const locked = !section1Complete;
+  elements.settingsPanel.classList.toggle('is-locked', locked);
+  elements.outputPanel.classList.toggle('is-locked', locked);
+  elements.settingsPanel.toggleAttribute('inert', locked);
+  elements.outputPanel.toggleAttribute('inert', locked);
+  elements.settingsPanel.setAttribute('aria-disabled', String(locked));
+  elements.outputPanel.setAttribute('aria-disabled', String(locked));
 }
 
 function updateGenerateButton(): void {
