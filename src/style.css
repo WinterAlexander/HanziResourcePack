@@ -69,19 +69,10 @@ body {
 }
 
 .hero-copy h1 {
-  margin: 4px 0 8px;
+  margin: 0 0 8px;
   font-size: clamp(1.7rem, 3.4vw, 2.35rem);
   line-height: 1.08;
   letter-spacing: -0.02em;
-}
-
-.eyebrow {
-  margin: 0;
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--accent);
 }
 
 .lede {
