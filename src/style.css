@@ -1124,28 +1124,6 @@ body {
   font-size: 0.76rem;
 }
 
-.footer {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 24px;
-  padding: 0 6px;
-  color: #5c606c;
-  font-size: 0.78rem;
-}
-
-.footer a {
-  color: var(--ink);
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.footer a:hover {
-  color: var(--accent-dark);
-}
-
 @media (max-width: 900px) {
   .hero {
     grid-template-columns: minmax(0, 1fr);
