@@ -80,7 +80,14 @@ const PREVIEW_NAMES = [
 ];
 
 type OperatingSystem = 'windows' | 'macos' | 'linux';
-type PackType = 'java-vanilla' | 'java-mods' | 'bedrock';
+type PackType =
+  | 'java-vanilla'
+  | 'java-prism'
+  | 'java-multimc'
+  | 'java-modrinth'
+  | 'java-curseforge'
+  | 'java-other'
+  | 'bedrock';
 
 interface GuidePath {
   value: string;
@@ -137,6 +144,30 @@ function getGuideCards(os: OperatingSystem): GuideCard[] {
       },
     ],
   };
+  const multimcPaths: Record<OperatingSystem, GuidePath[]> = {
+    windows: [],
+    macos: [{ value: '~/Library/Application Support/MultiMC' }],
+    linux: [{ value: '~/.local/share/multimc' }],
+  };
+  const modrinthPaths: Record<OperatingSystem, GuidePath[]> = {
+    windows: [
+      { value: '%APPDATA%\\ModrinthApp' },
+      { value: '%APPDATA%\\com.modrinth.theseus', label: 'Older versions' },
+    ],
+    macos: [
+      { value: '~/Library/Application Support/ModrinthApp' },
+      { value: '~/Library/Application Support/com.modrinth.theseus', label: 'Older versions' },
+    ],
+    linux: [
+      { value: '~/.local/share/ModrinthApp' },
+      { value: '~/.local/share/com.modrinth.theseus', label: 'Older versions' },
+    ],
+  };
+  const curseforgePaths: Record<OperatingSystem, GuidePath[]> = {
+    windows: [{ value: '%USERPROFILE%\\curseforge\\minecraft' }],
+    macos: [{ value: '~/Documents/curseforge/minecraft' }],
+    linux: [{ value: '~/Documents/curseforge/minecraft' }],
+  };
   const bedrockPaths: Record<OperatingSystem, GuidePath[]> = {
     windows: [
       {
@@ -175,14 +206,53 @@ function getGuideCards(os: OperatingSystem): GuideCard[] {
       note: 'Keep the whole folder so textures, mods, and the Chinese language files are all found.',
     },
     {
-      type: 'java-mods',
+      type: 'java-prism',
       badge: 'Java Edition',
       badgeClass: 'badge-java',
-      title: 'Prism Launcher & modpacks',
+      title: 'Prism Launcher',
       what: "Choose the launcher's main data folder. It contains <code>instances</code>, <code>assets</code>, and <code>libraries</code>.",
       paths: prismPaths[os],
       steps,
-      note: 'Also works for MultiMC and other launchers: pick the folder that holds your modpack’s <code>mods</code> and <code>assets</code>. For a portable Prism install, pick its main folder.',
+      note: 'For a portable Prism install, pick its main folder.',
+    },
+    {
+      type: 'java-multimc',
+      badge: 'Java Edition',
+      badgeClass: 'badge-java',
+      title: 'MultiMC',
+      what: 'Choose the MultiMC folder that contains <code>instances</code>, <code>assets</code>, and <code>libraries</code>.',
+      paths: multimcPaths[os],
+      steps,
+      note: 'MultiMC is often portable: on Windows choose the folder where MultiMC was extracted.',
+    },
+    {
+      type: 'java-modrinth',
+      badge: 'Java Edition',
+      badgeClass: 'badge-java',
+      title: 'Modrinth App',
+      what: 'Choose the Modrinth App data folder. It contains <code>meta</code> and <code>profiles</code>.',
+      paths: modrinthPaths[os],
+      steps,
+      note: 'If you changed the App directory in Modrinth settings, choose that folder instead.',
+    },
+    {
+      type: 'java-curseforge',
+      badge: 'Java Edition',
+      badgeClass: 'badge-java',
+      title: 'CurseForge',
+      what: 'Choose the CurseForge <code>minecraft</code> folder. It contains <code>Install</code> and <code>Instances</code>.',
+      paths: curseforgePaths[os],
+      steps,
+      note: 'You can also open it from CurseForge: Settings → Minecraft → Open Folder.',
+    },
+    {
+      type: 'java-other',
+      badge: 'Java Edition',
+      badgeClass: 'badge-java',
+      title: 'Other launcher / modpack',
+      what: 'Choose your launcher’s main data folder, or drop an extracted modpack/instance folder or modpack <code>.zip</code>.',
+      paths: [],
+      note: 'Works with ATLauncher, GDLauncher, custom launcher folders, and modpack archives. If vanilla blocks are missing, also add your Minecraft version jar or assets folder.',
     },
     {
       type: 'bedrock',
@@ -1069,8 +1139,17 @@ elements.osButtons.addEventListener('click', (event) => {
 
 elements.packType.addEventListener('change', () => {
   const value = elements.packType.value;
-  if (value === 'java-vanilla' || value === 'java-mods' || value === 'bedrock') {
-    selectedPackType = value;
+  const validTypes: PackType[] = [
+    'java-vanilla',
+    'java-prism',
+    'java-multimc',
+    'java-modrinth',
+    'java-curseforge',
+    'java-other',
+    'bedrock',
+  ];
+  if (validTypes.includes(value as PackType)) {
+    selectedPackType = value as PackType;
     renderPickerGuide();
   }
 });
