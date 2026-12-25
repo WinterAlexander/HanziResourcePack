@@ -80,18 +80,21 @@ body {
 .hero-main {
   display: grid;
   align-content: center;
+  justify-items: center;
   gap: 9px;
   min-width: 0;
-  padding: 14px 16px;
+  padding: 16px 20px;
   border: 1px solid rgba(255, 255, 255, 0.65);
   border-radius: 22px;
   background: rgba(248, 244, 236, 0.86);
   box-shadow: 0 12px 30px rgba(66, 50, 30, 0.09);
+  text-align: center;
 }
 
 .hero-title {
   display: flex;
   align-items: center;
+  justify-content: center;
   flex-wrap: wrap;
   gap: 8px 14px;
   margin: 0;
@@ -133,33 +136,6 @@ body {
   box-shadow: 0 16px 36px rgba(66, 50, 30, 0.16);
 }
 
-.hero-showcase::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  background: radial-gradient(ellipse at center, rgba(17, 20, 24, 0) 42%, rgba(17, 20, 24, 0.45) 100%);
-  pointer-events: none;
-}
-
-.hero-showcase-blur {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transform: scale(1.04);
-}
-
-.hero-showcase-focus {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  overflow: hidden;
-  -webkit-mask-image: radial-gradient(ellipse 66% 78% at 50% 50%, #000 55%, transparent 100%);
-  mask-image: radial-gradient(ellipse 66% 78% at 50% 50%, #000 55%, transparent 100%);
-}
-
 .hero-showcase-zoom {
   position: absolute;
   left: -77.4%;
@@ -176,6 +152,7 @@ body {
   color: #444957;
   font-size: 1rem;
   line-height: 1.55;
+  text-align: center;
 }
 
 .layout {
@@ -425,12 +402,6 @@ body {
   display: grid;
   justify-items: end;
   gap: 4px;
-}
-
-.os-detected {
-  color: var(--muted);
-  font-size: 0.68rem;
-  font-weight: 700;
 }
 
 .os-buttons {
@@ -691,7 +662,8 @@ body {
 }
 
 .field input[type="text"],
-.field input[type="number"] {
+.field input[type="number"],
+.field select {
   width: 100%;
   min-width: 0;
   padding: 10px 12px;
@@ -706,9 +678,18 @@ body {
 }
 
 .field input[type="text"]:focus,
-.field input[type="number"]:focus {
+.field input[type="number"]:focus,
+.field select:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(185, 56, 42, 0.13);
+}
+
+.field select {
+  cursor: pointer;
+}
+
+.opacity-field {
+  margin-top: 14px;
 }
 
 .field input[type="range"] {

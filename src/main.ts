@@ -3,7 +3,7 @@ import './style.css';
 
 import { analyzeSources } from './analyze';
 import { generatePack } from './generate';
-import { toPinyin } from './pinyin';
+import { toPronunciation } from './pinyin';
 import {
   decodeImage,
   disposeImage,
@@ -37,14 +37,15 @@ const elements = {
   filesInput: byId<HTMLInputElement>('files-input'),
   sources: byId<HTMLDivElement>('sources'),
   scanStatus: byId<HTMLParagraphElement>('scan-status'),
-  osDetected: byId<HTMLSpanElement>('os-detected'),
   osButtons: byId<HTMLDivElement>('os-buttons'),
   packType: byId<HTMLSelectElement>('pack-type'),
   guideCards: byId<HTMLDivElement>('picker-guide-cards'),
   packName: byId<HTMLInputElement>('pack-name'),
-  includePinyin: byId<HTMLInputElement>('include-pinyin'),
+  chineseScript: byId<HTMLSelectElement>('chinese-script'),
+  pronunciation: byId<HTMLSelectElement>('pronunciation'),
   hardMode: byId<HTMLInputElement>('hard-mode'),
   textureSize: byId<HTMLInputElement>('texture-size'),
+  maxFontSize: byId<HTMLInputElement>('max-font-size'),
   textOpacity: byId<HTMLInputElement>('text-opacity'),
   opacityOutput: byId<HTMLOutputElement>('opacity-output'),
   javaPackFormat: byId<HTMLInputElement>('java-pack-format'),
@@ -96,12 +97,6 @@ interface GuideCard {
   steps?: string;
   note?: string;
 }
-
-const OS_LABELS: Record<OperatingSystem, string> = {
-  windows: 'Windows',
-  macos: 'macOS',
-  linux: 'Linux',
-};
 
 const FOLDER_STEPS: Record<OperatingSystem, string> = {
   windows:
@@ -167,7 +162,6 @@ function getGuideCards(os: OperatingSystem): GuideCard[] {
   };
 
   const steps = FOLDER_STEPS[os];
-  const javaFolderName = os === 'macos' ? 'minecraft' : '.minecraft';
 
   return [
     {
@@ -175,7 +169,7 @@ function getGuideCards(os: OperatingSystem): GuideCard[] {
       badge: 'Java Edition',
       badgeClass: 'badge-java',
       title: 'Standard Minecraft Launcher',
-      what: `Choose the whole <code>${javaFolderName}</code> folder — not a single file.`,
+      what: '',
       paths: defaultJavaPaths[os],
       steps,
       note: 'Keep the whole folder so textures, mods, and the Chinese language files are all found.',
@@ -204,10 +198,6 @@ function getGuideCards(os: OperatingSystem): GuideCard[] {
 }
 
 function renderPickerGuide(): void {
-  elements.osDetected.textContent =
-    currentOS === detectedOS
-      ? `Detected: ${OS_LABELS[detectedOS]}`
-      : `Showing: ${OS_LABELS[currentOS]}`;
   elements.osButtons.querySelectorAll<HTMLButtonElement>('button[data-os]').forEach((button) => {
     const active = button.dataset.os === currentOS;
     button.classList.toggle('active', active);
@@ -220,7 +210,7 @@ function renderPickerGuide(): void {
           <span class="guide-badge ${card.badgeClass}">${card.badge}</span>
           <h3>${card.title}</h3>
         </div>
-        <p class="guide-what">${card.what}</p>
+        ${card.what ? `<p class="guide-what">${card.what}</p>` : ''}
         ${card.paths
           .map(
             (path) => `<div class="path-row">
@@ -343,14 +333,25 @@ function formatBytes(size: number): string {
 function getSettings(): Settings {
   const sizeText = elements.textureSize.value.trim();
   const size = sizeText === '' ? NaN : Number(sizeText);
+  const maxFontText = elements.maxFontSize.value.trim();
+  const maxFont = maxFontText === '' ? NaN : Number(maxFontText);
   const opacity = Number(elements.textOpacity.value);
   const packFormatText = elements.javaPackFormat.value.trim();
   const packFormat = packFormatText === '' ? NaN : Number(packFormatText);
+  const script = elements.chineseScript.value === 'traditional' ? 'traditional' : 'simplified';
+  const pronunciationValue = elements.pronunciation.value;
+  const pronunciation =
+    pronunciationValue === 'bopomofo' || pronunciationValue === 'none'
+      ? pronunciationValue
+      : 'pinyin';
   return {
     packName: elements.packName.value.trim() || 'HanziResourcePack',
-    includePinyin: elements.includePinyin.checked,
+    script,
+    pronunciation,
     keepTextures: !elements.hardMode.checked,
     textureSize: Number.isFinite(size) ? clamp(Math.round(size), 16, 512) : 128,
+    maxFontSize:
+      Number.isFinite(maxFont) && maxFont > 0 ? clamp(Math.round(maxFont), 4, 2048) : 0,
     textOpacity: Number.isFinite(opacity) ? clamp(opacity / 100, 0, 1) : 1,
     javaPackFormat:
       Number.isFinite(packFormat) && packFormat >= 1
@@ -479,12 +480,13 @@ function renderPreviews(): void {
   }
   const item = previewItem;
   const settings = getSettings();
-  const pinyin = settings.includePinyin ? toPinyin(item.block.hanzi) : null;
+  const hanzi = settings.script === 'traditional' ? item.block.hanziTraditional : item.block.hanzi;
+  const pronunciation = toPronunciation(hanzi, settings.pronunciation);
   const background = settings.keepTextures ? item.background : null;
   const outputSize = resolveTextureSize(item.block.textureBytes, settings.textureSize);
   const canvas = renderBlockCanvas(
-    item.block.hanzi,
-    pinyin,
+    hanzi,
+    pronunciation,
     background,
     settings,
     false,
@@ -496,10 +498,10 @@ function renderPreviews(): void {
   kicker.className = 'preview-kicker';
   kicker.textContent = `Example block · ${outputSize} × ${outputSize} px`;
   const strong = document.createElement('strong');
-  strong.textContent = item.block.hanzi;
+  strong.textContent = hanzi;
   const pinyinLine = document.createElement('span');
   pinyinLine.className = 'preview-pinyin';
-  pinyinLine.textContent = pinyin ?? 'Pinyin hidden';
+  pinyinLine.textContent = pronunciation ?? 'No pronunciation';
   const source = document.createElement('span');
   source.className = 'preview-source';
   source.textContent =
@@ -557,7 +559,15 @@ async function setupPreviews(tokenAtStart: number): Promise<void> {
   if (token !== previewToken) {
     return;
   }
-  await ensureFonts(`${block.hanzi} ${toPinyin(block.hanzi)}`);
+  const fontText = [
+    block.hanzi,
+    block.hanziTraditional,
+    toPronunciation(block.hanzi, 'pinyin') ?? '',
+    toPronunciation(block.hanziTraditional, 'pinyin') ?? '',
+    toPronunciation(block.hanzi, 'bopomofo') ?? '',
+    toPronunciation(block.hanziTraditional, 'bopomofo') ?? '',
+  ].join(' ');
+  await ensureFonts(fontText);
   if (token !== previewToken) {
     return;
   }
@@ -1035,7 +1045,9 @@ elements.textOpacity.addEventListener('input', () => {
 });
 
 elements.textureSize.addEventListener('input', schedulePreviewRender);
-elements.includePinyin.addEventListener('change', schedulePreviewRender);
+elements.maxFontSize.addEventListener('input', schedulePreviewRender);
+elements.chineseScript.addEventListener('change', schedulePreviewRender);
+elements.pronunciation.addEventListener('change', schedulePreviewRender);
 elements.hardMode.addEventListener('change', schedulePreviewRender);
 elements.javaPackFormat.addEventListener('input', () => {
   packFormatTouched = true;

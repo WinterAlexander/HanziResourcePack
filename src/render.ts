@@ -3,9 +3,10 @@ import type { Settings } from './types';
 export type RenderCanvas = HTMLCanvasElement | OffscreenCanvas;
 
 const FONT_STACK =
-  '"Noto Sans SC Variable", "Noto Sans SC", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "WenQuanYi Micro Hei", sans-serif';
+  '"Noto Sans SC Variable", "Noto Sans SC", "Noto Sans CJK SC", "Microsoft JhengHei", "PingFang TC", "Microsoft YaHei", "PingFang SC", "WenQuanYi Micro Hei", sans-serif';
 
 let sampleCanvas: HTMLCanvasElement | null = null;
+const backgroundLightCache = new WeakMap<object, boolean>();
 
 export async function ensureFonts(text: string): Promise<void> {
   if (!text || typeof document === 'undefined' || !document.fonts) {
@@ -69,11 +70,18 @@ function getSampleContext(): CanvasRenderingContext2D | null {
 }
 
 function isBackgroundLight(background: CanvasImageSource): boolean {
+  if (typeof background === 'object' && background !== null) {
+    const cached = backgroundLightCache.get(background);
+    if (cached !== undefined) {
+      return cached;
+    }
+  }
   const context = getSampleContext();
   if (!context) {
     return false;
   }
   context.clearRect(0, 0, 16, 16);
+  let result = false;
   try {
     context.drawImage(background, 0, 0, 16, 16);
     const data = context.getImageData(0, 0, 16, 16).data;
@@ -91,28 +99,33 @@ function isBackgroundLight(background: CanvasImageSource): boolean {
       blue += data[i + 2] * alpha;
       weight += alpha;
     }
-    if (weight === 0) {
-      return false;
+    if (weight > 0) {
+      const gray = (0.299 * red + 0.587 * green + 0.114 * blue) / weight;
+      result = gray >= 128;
     }
-    const gray = (0.299 * red + 0.587 * green + 0.114 * blue) / weight;
-    return gray >= 128;
   } catch {
-    return false;
+    result = false;
   }
+  if (typeof background === 'object' && background !== null) {
+    backgroundLightCache.set(background, result);
+  }
+  return result;
 }
 
 function fitHanziFont(
   context: CanvasRenderingContext2D,
   hanzi: string,
   size: number,
-  withPinyin: boolean,
+  withPronunciation: boolean,
+  maxFontSize: number,
 ): number {
-  let fontSize = Math.max(4, Math.floor(size));
+  const cap = maxFontSize > 0 ? Math.floor(maxFontSize) : Math.floor(size);
+  let fontSize = Math.max(4, Math.min(Math.floor(size), cap));
   for (;;) {
     context.font = `700 ${fontSize}px ${FONT_STACK}`;
     const metrics = context.measureText(hanzi);
     const height = fontSize * 1.15;
-    const lineCount = withPinyin ? 2 : 1;
+    const lineCount = withPronunciation ? 2 : 1;
     if (fontSize <= 4 || (height * lineCount <= size && metrics.width <= size)) {
       return fontSize;
     }
@@ -125,8 +138,10 @@ function fitPinyinFont(
   pinyin: string,
   size: number,
   hanziFontSize: number,
+  maxFontSize: number,
 ): number {
-  let fontSize = Math.max(4, Math.floor(hanziFontSize + 1));
+  const cap = maxFontSize > 0 ? Math.floor(maxFontSize) : hanziFontSize + 1;
+  let fontSize = Math.max(4, Math.floor(Math.min(hanziFontSize + 1, cap)));
   for (;;) {
     context.font = `400 ${fontSize}px ${FONT_STACK}`;
     const metrics = context.measureText(pinyin);
@@ -169,9 +184,22 @@ export function renderBlockCanvas(
   context.textAlign = 'center';
   context.textBaseline = 'middle';
 
-  const hanziFontSize = fitHanziFont(context, hanzi, size, pinyin !== null && pinyin.length > 0);
-  if (pinyin !== null && pinyin.length > 0) {
-    const pinyinFontSize = fitPinyinFont(context, pinyin, size, hanziFontSize);
+  const hasPronunciation = pinyin !== null && pinyin.length > 0;
+  const hanziFontSize = fitHanziFont(
+    context,
+    hanzi,
+    size,
+    hasPronunciation,
+    settings.maxFontSize,
+  );
+  if (hasPronunciation && pinyin !== null) {
+    const pinyinFontSize = fitPinyinFont(
+      context,
+      pinyin,
+      size,
+      hanziFontSize,
+      settings.maxFontSize,
+    );
     context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
     context.fillText(hanzi, size / 2, size * 0.75);
     context.font = `400 ${pinyinFontSize}px ${FONT_STACK}`;

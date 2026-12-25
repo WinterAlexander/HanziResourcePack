@@ -25,8 +25,10 @@ interface BedrockLangRecord {
 interface Context {
   javaTextures: Map<string, TextureRecord>;
   javaLang: Map<string, Map<string, string>>;
+  javaLangTw: Map<string, Map<string, string>>;
   bedrockTextures: Map<string, TextureRecord>;
   bedrockLang: Map<string, BedrockLangRecord>;
+  bedrockLangTw: Map<string, BedrockLangRecord>;
   versionFormats: Map<string, number>;
   versionAssetIndexes: Map<string, string>;
   detectedVersions: Set<string>;
@@ -185,13 +187,25 @@ function storeBedrockTexture(ctx: Context, relativePath: string, bytes: Uint8Arr
   }
 }
 
-function mergeBedrockLang(ctx: Context, incoming: Map<string, string>, priority: number): void {
+function mergeBedrockLang(
+  target: Map<string, BedrockLangRecord>,
+  incoming: Map<string, string>,
+  priority: number,
+): void {
   for (const [key, value] of incoming) {
-    const existing = ctx.bedrockLang.get(key);
+    const existing = target.get(key);
     if (!existing || priority < existing.priority) {
-      ctx.bedrockLang.set(key, { value, priority });
+      target.set(key, { value, priority });
     }
   }
+}
+
+function javaLangFor(ctx: Context, script: 'simplified' | 'traditional') {
+  return script === 'traditional' ? ctx.javaLangTw : ctx.javaLang;
+}
+
+function bedrockLangFor(ctx: Context, script: 'simplified' | 'traditional') {
+  return script === 'traditional' ? ctx.bedrockLangTw : ctx.bedrockLang;
 }
 
 async function processNestedArchive(
@@ -361,10 +375,10 @@ async function processArchive(
     if (processedAssets % 64 === 0 && shouldCancel()) {
       throw abortError();
     }
-    const javaLangNamespace = parse.matchJavaLang(entry.path);
-    if (javaLangNamespace) {
+    const javaLang = parse.matchJavaLang(entry.path);
+    if (javaLang) {
       const parsed = parse.parseJavaLang(decodeText(zip.read(entry)));
-      mergeJavaLang(ctx.javaLang, javaLangNamespace, parsed);
+      mergeJavaLang(javaLangFor(ctx, javaLang.script), javaLang.namespace, parsed);
       continue;
     }
     const javaTexture = parse.matchJavaTexture(entry.path);
@@ -384,29 +398,34 @@ async function processArchive(
       }
       continue;
     }
-    if (parse.isBedrockLangPath(entry.path)) {
+    const bedrockLangScript = parse.matchBedrockLang(entry.path);
+    if (bedrockLangScript) {
       const priority = bedrockPriority(`${archivePath}/${entry.path}`, false);
       const parsed = parse.parseBedrockLang(decodeText(zip.read(entry)));
-      mergeBedrockLang(ctx, parsed, priority);
+      mergeBedrockLang(bedrockLangFor(ctx, bedrockLangScript), parsed, priority);
     }
   }
 
   if (assetIndexEntries.length > 0 && assetObjectEntries.size > 0) {
-    const candidates: Array<{ id: string; hash: string }> = [];
-    for (const { id, entry } of assetIndexEntries) {
-      const hash = parse.parseAssetIndexZhCn(decodeText(zip.read(entry)));
-      if (hash) {
-        candidates.push({ id, hash });
+    const indexRecords = assetIndexEntries.map(({ id, entry }) => ({
+      id,
+      ...parse.parseAssetIndex(decodeText(zip.read(entry))),
+    }));
+    for (const script of ['simplified', 'traditional'] as const) {
+      const candidates = indexRecords.flatMap((record) => {
+        const hash = record[script];
+        return hash ? [{ id: record.id, hash }] : [];
+      });
+      const chosenHash = selectAssetTranslation(ctx, candidates, (hash) =>
+        assetObjectEntries.has(hash),
+      );
+      if (!chosenHash) {
+        continue;
       }
-    }
-    const chosenHash = selectAssetTranslation(ctx, candidates, (hash) =>
-      assetObjectEntries.has(hash),
-    );
-    if (chosenHash) {
       const objectEntry = assetObjectEntries.get(chosenHash);
       if (objectEntry) {
         const parsed = parse.parseJavaLang(decodeText(zip.read(objectEntry)));
-        mergeJavaLang(ctx.javaLang, 'minecraft', parsed);
+        mergeJavaLang(javaLangFor(ctx, script), 'minecraft', parsed);
       }
     }
   }
@@ -431,10 +450,10 @@ async function processLooseFile(
   const path = parse.normalizePath(source.path || source.file.name);
   progress({ message: `Reading ${basename(path)}` });
 
-  const javaLangNamespace = parse.matchJavaLang(path);
-  if (javaLangNamespace) {
+  const javaLang = parse.matchJavaLang(path);
+  if (javaLang) {
     const text = await source.file.text();
-    mergeJavaLang(ctx.javaLang, javaLangNamespace, parse.parseJavaLang(text));
+    mergeJavaLang(javaLangFor(ctx, javaLang.script), javaLang.namespace, parse.parseJavaLang(text));
     return;
   }
   const javaTexture = parse.matchJavaTexture(path);
@@ -456,25 +475,43 @@ async function processLooseFile(
     }
     return;
   }
-  if (parse.isBedrockLangPath(path)) {
+  const bedrockLangScript = parse.matchBedrockLang(path);
+  if (bedrockLangScript) {
     const priority = bedrockPriority(path, source.fromFolder);
     const text = await source.file.text();
-    mergeBedrockLang(ctx, parse.parseBedrockLang(text), priority);
+    mergeBedrockLang(bedrockLangFor(ctx, bedrockLangScript), parse.parseBedrockLang(text), priority);
   }
 }
 
 function buildBlocks(edition: 'java' | 'bedrock', ctx: Context): BlockEntry[] {
   const blocks: BlockEntry[] = [];
   const bedrockLang = new Map<string, string>();
+  const bedrockLangTw = new Map<string, string>();
   if (edition === 'bedrock') {
     for (const [key, record] of ctx.bedrockLang) {
       bedrockLang.set(key, record.value);
     }
+    for (const [key, record] of ctx.bedrockLangTw) {
+      bedrockLangTw.set(key, record.value);
+    }
   }
   if (edition === 'java') {
     for (const record of ctx.javaTextures.values()) {
-      const hanzi = parse.findTranslation('java', record.namespace, record.relativePath, ctx.javaLang, new Map());
-      if (!hanzi) {
+      const simplified = parse.findTranslation(
+        'java',
+        record.namespace,
+        record.relativePath,
+        ctx.javaLang,
+        new Map(),
+      );
+      const traditional = parse.findTranslation(
+        'java',
+        record.namespace,
+        record.relativePath,
+        ctx.javaLangTw,
+        new Map(),
+      );
+      if (!simplified && !traditional) {
         continue;
       }
       const baseName = record.relativePath.includes('/')
@@ -486,14 +523,28 @@ function buildBlocks(edition: 'java' | 'bedrock', ctx: Context): BlockEntry[] {
         namespace: record.namespace,
         relativePath: record.relativePath,
         baseName,
-        hanzi,
+        hanzi: simplified ?? traditional ?? '',
+        hanziTraditional: traditional ?? simplified ?? '',
         textureBytes: record.bytes,
       });
     }
   } else {
     for (const record of ctx.bedrockTextures.values()) {
-      const hanzi = parse.findTranslation('bedrock', 'bedrock', record.relativePath, new Map(), bedrockLang);
-      if (!hanzi) {
+      const simplified = parse.findTranslation(
+        'bedrock',
+        'bedrock',
+        record.relativePath,
+        new Map(),
+        bedrockLang,
+      );
+      const traditional = parse.findTranslation(
+        'bedrock',
+        'bedrock',
+        record.relativePath,
+        new Map(),
+        bedrockLangTw,
+      );
+      if (!simplified && !traditional) {
         continue;
       }
       const baseName = record.relativePath.includes('/')
@@ -505,7 +556,8 @@ function buildBlocks(edition: 'java' | 'bedrock', ctx: Context): BlockEntry[] {
         namespace: 'bedrock',
         relativePath: record.relativePath,
         baseName,
-        hanzi,
+        hanzi: simplified ?? traditional ?? '',
+        hanziTraditional: traditional ?? simplified ?? '',
         textureBytes: record.bytes,
       });
     }
@@ -534,7 +586,7 @@ function buildEditionAnalysis(edition: 'java' | 'bedrock', ctx: Context): Editio
     }
     if (ctx.javaTextures.size > 0 && blocks.length === 0) {
       warnings.push(
-        'Block textures were found, but none matched a zh_cn translation. Include the full installation folder so assets/indexes and assets/objects are available.',
+        'Block textures were found, but none matched a zh_cn or zh_tw translation. Include the full installation folder so assets/indexes and assets/objects are available.',
       );
     }
     return {
@@ -549,7 +601,9 @@ function buildEditionAnalysis(edition: 'java' | 'bedrock', ctx: Context): Editio
   }
 
   if (ctx.bedrockTextures.size > 0 && blocks.length === 0) {
-    warnings.push('Block textures were found, but none matched a Bedrock tile translation in zh_CN.lang.');
+    warnings.push(
+      'Block textures were found, but none matched a Bedrock tile translation in zh_CN.lang or zh_TW.lang.',
+    );
   }
   return {
     edition: 'bedrock',
@@ -595,8 +649,10 @@ export async function analyzeSources(
   const ctx: Context = {
     javaTextures: new Map(),
     javaLang: new Map(),
+    javaLangTw: new Map(),
     bedrockTextures: new Map(),
     bedrockLang: new Map(),
+    bedrockLangTw: new Map(),
     versionFormats: new Map(),
     versionAssetIndexes: new Map(),
     detectedVersions: new Set(),
@@ -745,51 +801,40 @@ export async function analyzeSources(
         indexById.set(id, source);
       }
     }
-    const readIndex = async (
-      id: string,
-      source: SourceFile,
-    ): Promise<{ id: string; hash: string } | null> => {
+    const indexRecords: Array<{
+      id: string;
+      simplified?: string;
+      traditional?: string;
+    }> = [];
+    for (const [id, source] of indexById) {
       try {
         const text = await source.file.text();
-        const hash = parse.parseAssetIndexZhCn(text);
-        return hash ? { id, hash } : null;
+        indexRecords.push({ id, ...parse.parseAssetIndex(text) });
       } catch {
-        return null;
-      }
-    };
-    const candidates: Array<{ id: string; hash: string }> = [];
-    const desired = ctx.javaVersionId ?? preferredVersionOf(ctx);
-    const desiredIndexId = desired ? ctx.versionAssetIndexes.get(desired) : undefined;
-    if (desiredIndexId && indexById.has(desiredIndexId)) {
-      const candidate = await readIndex(desiredIndexId, indexById.get(desiredIndexId) as SourceFile);
-      if (candidate) {
-        candidates.push(candidate);
+        continue;
       }
     }
-    if (candidates.length === 0) {
-      for (const [id, source] of indexById) {
-        if (id === desiredIndexId) {
-          continue;
-        }
-        const candidate = await readIndex(id, source);
-        if (candidate) {
-          candidates.push(candidate);
-        }
+    for (const script of ['simplified', 'traditional'] as const) {
+      const candidates = indexRecords.flatMap((record) => {
+        const hash = record[script];
+        return hash ? [{ id: record.id, hash }] : [];
+      });
+      const chosenHash = selectAssetTranslation(ctx, candidates, (hash) =>
+        assetObjectCandidates.has(hash),
+      );
+      if (!chosenHash) {
+        continue;
       }
-    }
-    const chosenHash = selectAssetTranslation(ctx, candidates, (hash) =>
-      assetObjectCandidates.has(hash),
-    );
-    if (chosenHash) {
       const objectSource = assetObjectCandidates.get(chosenHash);
-      if (objectSource) {
-        try {
-          progress({ message: 'Reading zh_cn translations…' });
-          const text = await objectSource.file.text();
-          mergeJavaLang(ctx.javaLang, 'minecraft', parse.parseJavaLang(text));
-        } catch {
-          ctx.warnings.push('Could not read the zh_cn translation file from assets/objects.');
-        }
+      if (!objectSource) {
+        continue;
+      }
+      try {
+        progress({ message: 'Reading translations…' });
+        const text = await objectSource.file.text();
+        mergeJavaLang(javaLangFor(ctx, script), 'minecraft', parse.parseJavaLang(text));
+      } catch {
+        ctx.warnings.push('Could not read a translation file from assets/objects.');
       }
     }
   }
@@ -817,13 +862,14 @@ export async function analyzeSources(
   const hasJavaData =
     ctx.javaTextures.size > 0 ||
     ctx.javaLang.size > 0 ||
+    ctx.javaLangTw.size > 0 ||
     ctx.javaBaseProcessed ||
     ctx.preferredVersions.size > 0 ||
     ctx.versionFormats.size > 0;
   if (hasJavaData) {
     editions.java = buildEditionAnalysis('java', ctx);
   }
-  if (ctx.bedrockTextures.size > 0 || ctx.bedrockLang.size > 0) {
+  if (ctx.bedrockTextures.size > 0 || ctx.bedrockLang.size > 0 || ctx.bedrockLangTw.size > 0) {
     editions.bedrock = buildEditionAnalysis('bedrock', ctx);
   }
 

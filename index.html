@@ -23,16 +23,13 @@
           </p>
         </div>
         <figure class="hero-showcase">
-          <img class="hero-showcase-blur" src="./showcase-hero-blur.jpg" alt="" aria-hidden="true" />
-          <div class="hero-showcase-focus">
-            <img
-              class="hero-showcase-zoom"
-              src="./showcase.jpg"
-              width="1920"
-              height="1017"
-              alt="Minecraft world with blocks labeled with 汉字 and pinyin, such as 石头, 雪, and 工作台"
-            />
-          </div>
+          <img
+            class="hero-showcase-zoom"
+            src="./showcase.jpg"
+            width="1920"
+            height="1017"
+            alt="Minecraft world with blocks labeled with 汉字 and pinyin, such as 石头, 雪, and 工作台"
+          />
         </figure>
       </header>
 
@@ -54,8 +51,8 @@
               <div class="drop-icon" aria-hidden="true">↓</div>
               <p class="drop-title">Drag your Minecraft folder here</p>
               <p class="drop-hint">
-                Or use the buttons below. Choose the whole folder, not a single file. Don't worry, the files never
-                leave your computer. You may use this web app without internet once the page is loaded.
+                Choose the whole folder, not a single file. Don't worry, the files never leave your computer. You may
+                use this web app without internet once the page is loaded.
               </p>
               <div class="drop-actions">
                 <button id="pick-folder" class="btn secondary" type="button">Choose folder</button>
@@ -82,7 +79,6 @@
                     </select>
                   </label>
                   <div class="os-picker">
-                    <span id="os-detected" class="os-detected"></span>
                     <div id="os-buttons" class="os-buttons" role="group" aria-label="Operating system">
                       <button type="button" data-os="windows">Windows</button>
                       <button type="button" data-os="macos">macOS</button>
@@ -111,14 +107,25 @@
               <input id="pack-name" type="text" value="HanziResourcePack" maxlength="64" spellcheck="false" />
             </div>
 
+            <div class="field-grid">
+              <div class="field">
+                <label for="chinese-script">Chinese text</label>
+                <select id="chinese-script">
+                  <option value="simplified">Simplified</option>
+                  <option value="traditional">Traditional</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="pronunciation">Pronunciation</label>
+                <select id="pronunciation">
+                  <option value="pinyin">Pinyin</option>
+                  <option value="bopomofo">Bopomofo (Zhuyin)</option>
+                  <option value="none">None</option>
+                </select>
+              </div>
+            </div>
+
             <div class="toggle-list">
-              <label class="toggle-row">
-                <span class="toggle-copy">
-                  <strong>Show pinyin</strong>
-                  <small>Draw pinyin above each 汉字.</small>
-                </span>
-                <input id="include-pinyin" type="checkbox" checked />
-              </label>
               <label class="toggle-row">
                 <span class="toggle-copy">
                   <strong>Hard mode</strong>
@@ -146,9 +153,17 @@
                 </small>
               </div>
               <div class="field">
-                <label for="text-opacity">Text opacity <output id="opacity-output" for="text-opacity">100%</output></label>
-                <input id="text-opacity" type="range" min="0" max="100" step="5" value="100" />
+                <label for="max-font-size">Max font size</label>
+                <div class="input-suffix">
+                  <input id="max-font-size" type="number" min="0" max="1024" step="4" placeholder="Auto" />
+                  <span>px</span>
+                </div>
               </div>
+            </div>
+
+            <div class="field opacity-field">
+              <label for="text-opacity">Text opacity <output id="opacity-output" for="text-opacity">100%</output></label>
+              <input id="text-opacity" type="range" min="0" max="100" step="5" value="100" />
             </div>
 
             <details class="advanced">

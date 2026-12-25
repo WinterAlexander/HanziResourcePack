@@ -1,4 +1,6 @@
 export type Edition = 'java' | 'bedrock';
+export type ChineseScript = 'simplified' | 'traditional';
+export type Pronunciation = 'pinyin' | 'bopomofo' | 'none';
 
 export interface SourceFile {
   path: string;
@@ -13,6 +15,7 @@ export interface BlockEntry {
   relativePath: string;
   baseName: string;
   hanzi: string;
+  hanziTraditional: string;
   textureBytes: Uint8Array;
 }
 
@@ -37,9 +40,11 @@ export interface AnalysisProgress {
 
 export interface Settings {
   packName: string;
-  includePinyin: boolean;
+  script: ChineseScript;
+  pronunciation: Pronunciation;
   keepTextures: boolean;
   textureSize: number;
+  maxFontSize: number;
   textOpacity: number;
   javaPackFormat: number;
   bedrockMinEngine: string;

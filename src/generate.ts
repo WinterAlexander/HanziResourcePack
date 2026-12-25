@@ -1,6 +1,6 @@
 import { strToU8, zipSync, type Zippable } from 'fflate';
 
-import { toPinyin } from './pinyin';
+import { toPronunciation } from './pinyin';
 import {
   canvasToPng,
   decodeImage,
@@ -80,8 +80,14 @@ export async function generatePack(
 
   const blocks = editionData.blocks;
   const total = blocks.length;
-  const pinyinList = settings.includePinyin ? blocks.map((block) => toPinyin(block.hanzi)) : [];
-  const fontText = blocks.map((block) => block.hanzi).join('') + ' ' + pinyinList.join(' ');
+  const texts = blocks.map((block) =>
+    settings.script === 'traditional' ? block.hanziTraditional : block.hanzi,
+  );
+  const pronunciationList =
+    settings.pronunciation === 'none'
+      ? []
+      : texts.map((text) => toPronunciation(text, settings.pronunciation) ?? '');
+  const fontText = texts.join('') + ' ' + pronunciationList.join(' ');
   await ensureFonts(fontText);
 
   const files: Zippable = {};
@@ -134,7 +140,8 @@ export async function generatePack(
 
   for (let index = 0; index < blocks.length; index++) {
     const block = blocks[index];
-    const pinyin = settings.includePinyin ? pinyinList[index] : null;
+    const text = texts[index];
+    const pronunciation = settings.pronunciation === 'none' ? null : pronunciationList[index];
     let background: CanvasImageSource | null = null;
 
     if (settings.keepTextures) {
@@ -147,7 +154,7 @@ export async function generatePack(
     }
 
     const outputSize = resolveTextureSize(block.textureBytes, settings.textureSize);
-    const canvas = renderBlockCanvas(block.hanzi, pinyin, background, settings, true, outputSize);
+    const canvas = renderBlockCanvas(text, pronunciation, background, settings, true, outputSize);
     if (background) {
       disposeImage(background);
     }
