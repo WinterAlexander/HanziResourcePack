@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#b9382a" />
+    <meta name="description" content="Generate a Minecraft 汉字 resource pack from your Java, Bedrock, or modded installation." />
+    <title>汉字 Resource Pack Generator</title>
+    <link rel="icon" type="image/png" href="./pack.png" />
+  </head>
+  <body>
+    <div class="page-backdrop" aria-hidden="true">
+      <img src="./showcase-blur.jpg" alt="" />
+    </div>
+    <div class="page">
+      <header class="hero">
+        <div class="hero-main">
+          <h1 class="hero-title">
+            <span class="hero-title-mark" lang="zh">汉字</span> Resource Pack Generator
+          </h1>
+          <p class="lede">
+            Generate Minecraft resource packs with chinese words to practice your chinese
+          </p>
+        </div>
+        <figure class="hero-showcase">
+          <img
+            class="hero-showcase-zoom"
+            src="./showcase.jpg"
+            width="1920"
+            height="1017"
+            alt="Minecraft world with blocks labeled with 汉字 and pinyin, such as 石头, 雪, and 工作台"
+          />
+        </figure>
+      </header>
+
+      <main class="layout">
+        <div class="column">
+          <section class="panel input-panel" aria-labelledby="input-title">
+            <div class="panel-head">
+              <span class="step">1</span>
+              <h2 id="input-title">Add Minecraft files</h2>
+            </div>
+
+            <section class="picker-guide" aria-labelledby="guide-title">
+              <div class="guide-head">
+                <div class="guide-heading">
+                  <h3 id="guide-title">Where are my Minecraft files?</h3>
+                  <p>Select the type of pack you want to generate to get instructions</p>
+                </div>
+                <div class="guide-controls">
+                  <label class="guide-select">
+                    <span>Pack type</span>
+                    <select id="pack-type">
+                      <option value="java-vanilla">Minecraft Java</option>
+                      <option value="bedrock">Minecraft Bedrock</option>
+                      <option value="java-prism">Prism Launcher</option>
+                      <option value="java-multimc">MultiMC</option>
+                      <option value="java-modrinth">Modrinth App</option>
+                      <option value="java-curseforge">CurseForge</option>
+                      <option value="java-other">Other launcher / modpack</option>
+                    </select>
+                  </label>
+                  <div class="os-picker">
+                    <div id="os-buttons" class="os-buttons" role="group" aria-label="Operating system">
+                      <button type="button" data-os="windows">Windows</button>
+                      <button type="button" data-os="macos">macOS</button>
+                      <button type="button" data-os="linux">Linux</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div id="picker-guide-cards" class="guide-cards"></div>
+            </section>
+
+            <div
+              id="dropzone"
+              class="dropzone"
+              tabindex="0"
+              role="button"
+              aria-label="Drop Minecraft files or folders here"
+            >
+              <div class="drop-icon" aria-hidden="true">↓</div>
+              <p class="drop-title">Drag your Minecraft folder here</p>
+              <p class="drop-hint">
+                Choose the whole folder, not a single file. Don't worry, the files never leave your computer. You may
+                use this web app without internet once the page is loaded.
+              </p>
+              <div class="drop-actions">
+                <button id="pick-folder" class="btn secondary" type="button">Choose folder</button>
+                <button id="pick-files" class="btn secondary" type="button">Choose archive</button>
+              </div>
+            </div>
+
+            <input id="folder-input" type="file" webkitdirectory multiple hidden />
+            <input id="files-input" type="file" multiple hidden accept=".jar,.zip,.mcpack,.mcaddon" />
+
+            <div id="sources" class="sources" hidden></div>
+            <p id="scan-status" class="status-line" aria-live="polite"></p>
+          </section>
+        </div>
+
+        <div class="column">
+          <section class="panel settings-panel" aria-labelledby="settings-title">
+            <div class="panel-head">
+              <span class="step">2</span>
+              <h2 id="settings-title">Settings</h2>
+            </div>
+
+            <div class="field">
+              <label for="pack-name">Pack name</label>
+              <input id="pack-name" type="text" value="HanziResourcePack" maxlength="64" spellcheck="false" />
+            </div>
+
+            <div class="field version-field" id="java-version-field" hidden>
+              <label for="java-version">Minecraft version</label>
+              <select id="java-version"></select>
+            </div>
+
+            <div class="field-grid variant-grid">
+              <div class="field">
+                <label for="chinese-script">Chinese text</label>
+                <select id="chinese-script">
+                  <option value="simplified">Simplified</option>
+                  <option value="traditional">Traditional</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="pronunciation">Pronunciation</label>
+                <select id="pronunciation">
+                  <option value="pinyin">Pinyin</option>
+                  <option value="bopomofo">Bopomofo (Zhuyin)</option>
+                  <option value="none">None</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="toggle-list">
+              <label class="toggle-row">
+                <span class="toggle-copy">
+                  <strong>Hard mode</strong>
+                  <small>Strip textures and use a black background so the 汉字 is the only clue.</small>
+                </span>
+                <input id="hard-mode" type="checkbox" />
+              </label>
+            </div>
+
+            <div id="preview-section" class="preview-section" hidden>
+              <div class="section-label">Live example blocks</div>
+              <div id="preview-grid" class="preview-grid"></div>
+            </div>
+
+            <div class="field-grid">
+              <div class="field">
+                <label for="texture-size">Texture size</label>
+                <div class="input-suffix">
+                  <input id="texture-size" type="number" min="16" max="512" step="16" value="128" />
+                  <span>px</span>
+                </div>
+                <small class="field-hint">
+                  128px is recommended as a minimum for legibility. If the input pack has textures that are larger
+                  this tool will not downsize them.
+                </small>
+              </div>
+              <div class="field">
+                <label for="max-font-size">Max font size</label>
+                <div class="input-suffix">
+                  <input id="max-font-size" type="number" min="0" max="1024" step="4" placeholder="Auto" />
+                  <span>px</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="field opacity-field">
+              <label for="text-opacity">Text opacity <output id="opacity-output" for="text-opacity">100%</output></label>
+              <input id="text-opacity" type="range" min="0" max="100" step="5" value="100" />
+            </div>
+
+            <details class="advanced">
+              <summary>Version options</summary>
+              <div class="field-grid">
+                <div class="field">
+                  <label for="java-pack-format">Java pack format</label>
+                  <input id="java-pack-format" type="number" min="1" step="any" value="42" />
+                  <small id="pack-format-hint" class="field-hint">Auto-detected from your installation.</small>
+                </div>
+                <div class="field">
+                  <label for="bedrock-min-engine">Bedrock min engine</label>
+                  <input id="bedrock-min-engine" type="text" value="1.20.0" spellcheck="false" />
+                  <small class="field-hint">Example: 1.20.0</small>
+                </div>
+              </div>
+            </details>
+          </section>
+
+          <section class="panel output-panel" aria-labelledby="output-title">
+            <div class="panel-head">
+              <span class="step">3</span>
+              <h2 id="output-title">Generate</h2>
+            </div>
+
+            <div id="analysis-summary" class="summary empty">
+              Add files to analyze your Minecraft installation.
+            </div>
+
+            <div id="global-warnings" class="warnings" hidden></div>
+
+            <button id="generate-btn" class="btn primary wide" type="button" disabled>
+              Generate resource packs
+            </button>
+
+            <div id="generate-progress" class="progress-wrap" hidden>
+              <div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div>
+              <p id="progress-label" class="progress-label" aria-live="polite"></p>
+            </div>
+
+            <div id="results" class="results"></div>
+          </section>
+        </div>
+      </main>
+
+      <footer class="footer">
+        <span class="footer-pill">
+          <span class="footer-line">
+            <a href="https://github.com/WinterAlexander/HanziResourcePack" target="_blank" rel="noopener noreferrer">
+              Open source on github
+            </a>
+            <span>by Alexander Winter</span>
+          </span>
+          <span class="footer-actions">
+            <a
+              href="https://github.com/WinterAlexander/HanziResourcePack/issues"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Report a bug
+            </a>
+            <span aria-hidden="true">·</span>
+            <a href="https://www.paypal.com/paypalme/winter2277" target="_blank" rel="noopener noreferrer">
+              Support this project
+            </a>
+          </span>
+        </span>
+      </footer>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
