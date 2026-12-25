@@ -1124,17 +1124,24 @@ body {
 
 .footer-pill {
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 5px 8px;
+  gap: 3px;
   padding: 8px 14px;
   border: 1px solid rgba(255, 255, 255, 0.8);
-  border-radius: 999px;
+  border-radius: 18px;
   background: rgba(255, 255, 255, 0.88);
   color: #5c606c;
   font-size: 0.8rem;
   box-shadow: 0 8px 20px rgba(66, 50, 30, 0.08);
+}
+
+.footer-line {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px 8px;
 }
 
 .footer-pill a {
