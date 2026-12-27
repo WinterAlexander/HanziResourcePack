@@ -1507,6 +1507,112 @@ function remapVanillaModelJson(
   return changed ? `${JSON.stringify(parsed, null, 2)}\n` : null;
 }
 
+function createCombinedOverlayModel(
+  ctx: Context,
+  modelLocation: ResourceLocation,
+  overlayTextureReference: string,
+  copies: Map<string, JavaTextureCopy>,
+): string | null {
+  const chain: Array<{ raw: Record<string, unknown>; parsed: JavaModelDefinition }> = [];
+  const seen = new Set<string>();
+  let current: ResourceLocation | undefined = modelLocation;
+  while (current) {
+    const key = `${current.namespace}:${current.path}`;
+    if (seen.has(key)) {
+      break;
+    }
+    seen.add(key);
+    const source = ctx.javaModelSources.get(key);
+    const parsed = ctx.javaModels.get(key);
+    if (!source || !parsed) {
+      break;
+    }
+    let raw: unknown;
+    try {
+      raw = JSON.parse(source.replace(/^\uFEFF/, ''));
+    } catch {
+      break;
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      break;
+    }
+    chain.push({ raw: raw as Record<string, unknown>, parsed });
+    current = parsed.parent;
+  }
+  if (chain.length === 0) {
+    return null;
+  }
+  let originalElements: unknown[] | undefined;
+  for (const item of chain) {
+    if (Array.isArray(item.raw.elements)) {
+      originalElements = item.raw.elements;
+      break;
+    }
+  }
+  if (!originalElements) {
+    return null;
+  }
+  const textures: Record<string, string> = {};
+  for (const [name, value] of resolveJavaModelTextures(ctx, modelLocation)) {
+    if (value.startsWith('#')) {
+      textures[name] = value;
+      continue;
+    }
+    const texture = parse.parseModelTexturePath(value);
+    if (!texture) {
+      textures[name] = value;
+      continue;
+    }
+    const copyRef = addVanillaTextureCopy(
+      ctx,
+      texture.namespace,
+      texture.relativePath,
+      copies,
+    );
+    textures[name] = copyRef ?? value;
+  }
+  textures.hanzi_overlay = overlayTextureReference;
+  const elements = JSON.parse(JSON.stringify(originalElements)) as unknown[];
+  elements.push(
+    {
+      from: [0.8, 0, 8],
+      to: [15.2, 16, 8],
+      rotation: { origin: [8, 8, 8], axis: 'y', angle: 45, rescale: true },
+      shade: false,
+      faces: {
+        north: { uv: [0, 0, 16, 16], texture: '#hanzi_overlay' },
+        south: { uv: [0, 0, 16, 16], texture: '#hanzi_overlay' },
+      },
+    },
+    {
+      from: [8, 0, 0.8],
+      to: [8, 16, 15.2],
+      rotation: { origin: [8, 8, 8], axis: 'y', angle: 45, rescale: true },
+      shade: false,
+      faces: {
+        west: { uv: [0, 0, 16, 16], texture: '#hanzi_overlay' },
+        east: { uv: [0, 0, 16, 16], texture: '#hanzi_overlay' },
+      },
+    },
+  );
+  const model: Record<string, unknown> = {
+    parent: 'minecraft:block/block',
+    textures,
+    elements,
+  };
+  const ambientSource = chain.find(
+    (item) => typeof item.raw.ambientocclusion === 'boolean',
+  );
+  if (ambientSource) {
+    model.ambientocclusion = ambientSource.raw.ambientocclusion;
+  }
+  const renderType = resolveJavaModelRenderType(ctx, modelLocation);
+  if (renderType) {
+    model.render_type = renderType;
+  }
+  return `${JSON.stringify(model, null, 2)}\n`;
+}
+
 function parseVariantCondition(key: string): Record<string, string> | undefined {
   const trimmed = key.trim();
   if (!trimmed) {
@@ -1693,24 +1799,63 @@ function buildBlocks(
           continue;
         }
         const relativePath = `hanzi_overlays/${blockstate.id}`;
-        const modelRelativePath = `block/${relativePath}`;
-        const modelReference = `${blockstate.namespace}:${modelRelativePath}`;
-        const blockstateJson = buildOverlayBlockstateJson(blockstate.source, modelReference);
-        if (!blockstateJson) {
-          continue;
-        }
-        for (const modelLocation of blockstate.models) {
-          const remapped = remapVanillaModelJson(
-            ctx,
-            modelLocation,
-            textureCopies ?? new Map(),
+        const overlayTextureReference = `${blockstate.namespace}:block/${relativePath}`;
+        const copies = textureCopies ?? new Map<string, JavaTextureCopy>();
+        if (blockstate.multipart) {
+          const modelRelativePath = `block/${relativePath}`;
+          const blockstateJson = buildOverlayBlockstateJson(
+            blockstate.source,
+            `${blockstate.namespace}:${modelRelativePath}`,
           );
-          if (remapped !== null) {
-            modelOverrides?.set(`${modelLocation.namespace}:${modelLocation.path}`, {
+          if (!blockstateJson) {
+            continue;
+          }
+          for (const modelLocation of blockstate.models) {
+            const remapped = remapVanillaModelJson(ctx, modelLocation, copies);
+            if (remapped !== null) {
+              modelOverrides?.set(`${modelLocation.namespace}:${modelLocation.path}`, {
+                namespace: modelLocation.namespace,
+                relativePath: modelLocation.path,
+                json: remapped,
+              });
+            }
+          }
+          modelOverrides?.set(`${blockstate.namespace}:${modelRelativePath}`, {
+            namespace: blockstate.namespace,
+            relativePath: modelRelativePath,
+            textureNamespace: blockstate.namespace,
+            textureRelativePath: relativePath,
+            template: 'cross',
+          });
+          blockstateOverrides?.set(overrideKey, {
+            namespace: blockstate.namespace,
+            id: blockstate.id,
+            json: blockstateJson,
+          });
+        } else {
+          const combinedModels: Array<JavaModelOverride> = [];
+          for (const modelLocation of blockstate.models) {
+            const combined = createCombinedOverlayModel(
+              ctx,
+              modelLocation,
+              overlayTextureReference,
+              copies,
+            );
+            if (!combined) {
+              combinedModels.length = 0;
+              break;
+            }
+            combinedModels.push({
               namespace: modelLocation.namespace,
               relativePath: modelLocation.path,
-              json: remapped,
+              json: combined,
             });
+          }
+          if (combinedModels.length === 0) {
+            continue;
+          }
+          for (const override of combinedModels) {
+            modelOverrides?.set(`${override.namespace}:${override.relativePath}`, override);
           }
         }
         overlayBlocks?.push({
@@ -1724,18 +1869,6 @@ function buildBlocks(
           textureBytes: new Uint8Array(),
           textPadding: PARTIAL_BLOCK_PADDING,
           textOnly: true,
-        });
-        modelOverrides?.set(`${blockstate.namespace}:${modelRelativePath}`, {
-          namespace: blockstate.namespace,
-          relativePath: modelRelativePath,
-          textureNamespace: blockstate.namespace,
-          textureRelativePath: relativePath,
-          template: 'cross',
-        });
-        blockstateOverrides?.set(overrideKey, {
-          namespace: blockstate.namespace,
-          id: blockstate.id,
-          json: blockstateJson,
         });
       }
     }

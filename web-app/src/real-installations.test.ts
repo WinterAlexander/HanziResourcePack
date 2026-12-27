@@ -240,13 +240,23 @@ describe.skipIf(!hasRealPrism)('real Prism Launcher installation', () => {
         result.editions.java?.blockstateOverrides?.some(
           (override) =>
             override.namespace === 'twilightforest' &&
-            override.id === 'candelabra',
+            override.id === 'wrought_iron_fence',
         ),
       ).toBe(true);
       expect(
         result.editions.java?.blockstateOverrides?.some(
           (override) =>
-            override.namespace === 'minecraft' && override.id === 'white_candle',
+            override.id === 'candle' ||
+            override.id === 'white_candle' ||
+            override.id === 'candelabra' ||
+            override.id === 'ominous_candle',
+        ),
+      ).toBe(false);
+      expect(
+        result.editions.java?.modelOverrides?.some(
+          (override) =>
+            override.namespace === 'minecraft' &&
+            override.relativePath === 'block/candle_one_candle',
         ),
       ).toBe(true);
     },
