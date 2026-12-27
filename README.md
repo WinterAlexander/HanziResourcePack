@@ -1,6 +1,6 @@
 # HanziResourcePack
 
-**Downloads**: https://github.com/WinterAlexander/HanziResourcePack/releases
+**Use it here**: https://winteralexander.github.io/HanziResourcePack/
 
 This repo is a generator for minecraft resource packs. It adds 汉字 (hanzi) on top of an existing minecraft resource pack's 
 block textures so that the entire game shows 汉字 characters on every block. The "Hard" version of this pack strips away 
@@ -9,10 +9,16 @@ pinyin on top of the 汉字 onto textures.
 
 Note that the chinese translation are found using the game's files and the pinyin is generated using [hanzi-tools](https://github.com/peterolson/hanzi-tools).
 
+Initially this was a Java project but was ported to a web app to make it more convenient to anyone to generate their own pack for their specific minecraft version. This supports mods as long as the mods' blocks have chinese translations.
+
 ## Demonstration:
 
+### Minecraft Vanilla
 
 https://github.com/user-attachments/assets/14e8c07f-79b3-4144-8b65-40ef8a7dcfa2
+
+
+### Minecraft Twilight Forest
 
 <img width="1920" height="1080" alt="2026-12-26_21 04 50" src="https://github.com/user-attachments/assets/4ad5ea35-6b8c-4fca-a249-159fd97a6baf" />
 
