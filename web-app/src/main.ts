@@ -58,6 +58,7 @@ const elements = {
   chineseScript: byId<HTMLSelectElement>('chinese-script'),
   pronunciation: byId<HTMLSelectElement>('pronunciation'),
   hardMode: byId<HTMLInputElement>('hard-mode'),
+  transformBlocksField: byId<HTMLElement>('transform-blocks-field'),
   transformBlocks: byId<HTMLInputElement>('transform-blocks'),
   textureSize: byId<HTMLInputElement>('texture-size'),
   maxFontSize: byId<HTMLInputElement>('max-font-size'),
@@ -509,9 +510,14 @@ function selectedBedrockVersionInfo(): BedrockVersionInfo | undefined {
 
 function renderInstallation(): void {
   const hasSelection = sourceFiles.length > 0;
+  const isBedrock =
+    installationBedrockVersions.length > 0 ||
+    installationHasBedrock ||
+    installationIsBedrockFolder;
   elements.pickerGuide.hidden = hasSelection;
   elements.dropzone.hidden = hasSelection;
   elements.installation.hidden = !hasSelection;
+  elements.transformBlocksField.hidden = hasSelection && isBedrock;
   const hasVersionOptions =
     installationVersions.length > 0 || installationBedrockVersions.length > 0;
   const hasSelectedVersion =
@@ -527,10 +533,6 @@ function renderInstallation(): void {
     elements.installationName.textContent = '';
     return;
   }
-  const isBedrock =
-    installationBedrockVersions.length > 0 ||
-    installationHasBedrock ||
-    installationIsBedrockFolder;
   if (isBedrock) {
     const selected = selectedBedrockVersionInfo();
     elements.installationName.textContent = selected
