@@ -976,9 +976,14 @@ body {
   image-rendering: pixelated;
 }
 
-.canvas-warning {
+.warnings.canvas-warning {
   margin: 0 0 20px;
-  padding: 12px 14px;
+  padding: 12px 16px;
+}
+
+.canvas-warning p {
+  margin: 0;
+  line-height: 1.55;
 }
 
 .canvas-warning code {
@@ -990,9 +995,14 @@ body {
   overflow-wrap: anywhere;
 }
 
+.canvas-warning .canvas-warning-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-top: 8px;
+}
+
 .canvas-warning a {
-  display: inline-block;
-  margin: 7px 12px 0 0;
   color: inherit;
   font-weight: 700;
   text-decoration: underline;
