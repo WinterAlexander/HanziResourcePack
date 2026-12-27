@@ -31,6 +31,7 @@ export interface BlockEntry {
   hanziTraditional: string;
   hanziJapanese: string;
   textureBytes: Uint8Array;
+  textureMetaBytes?: Uint8Array;
   tintMask?: TextureTintMask;
   textPadding?: number;
   textPaddingX?: number;
@@ -58,6 +59,7 @@ export interface JavaTextureCopy {
   namespace: string;
   relativePath: string;
   bytes: Uint8Array;
+  metaBytes?: Uint8Array;
 }
 
 export interface EditionAnalysis {

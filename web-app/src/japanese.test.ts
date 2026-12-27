@@ -211,6 +211,42 @@ describe('Japanese translations', () => {
     );
   });
 
+  it('preserves animated texture mcmeta files in generated packs', async () => {
+    const globalWithCanvas = globalThis as unknown as { OffscreenCanvas?: unknown };
+    const previous = globalWithCanvas.OffscreenCanvas;
+    globalWithCanvas.OffscreenCanvas = CapturingOffscreenCanvas;
+    try {
+      const fireMeta = JSON.stringify({ animation: { frametime: 2 } });
+      const fireHeader = new Uint8Array(24);
+      fireHeader.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      const view = new DataView(fireHeader.buffer);
+      view.setUint32(16, 16, false);
+      view.setUint32(20, 512, false);
+      const assets: Record<string, string | Uint8Array> = {
+        'assets/minecraft/textures/block/fire_0.png': fireHeader,
+        'assets/minecraft/textures/block/fire_0.png.mcmeta': fireMeta,
+        'assets/minecraft/lang/ja_jp.json': JSON.stringify({
+          'block.minecraft.fire_0': '炎',
+        }),
+      };
+      const sources = [
+        fileSource('.minecraft/versions/1.21.1/1.21.1.jar', makeZip(assets)),
+        fileSource(
+          '.minecraft/versions/1.21.1/1.21.1.json',
+          JSON.stringify({ id: '1.21.1', pack_version: { resource: 34 } }),
+        ),
+      ];
+      const analysis = await analyze(sources);
+      const generated = await generatePack(analysis, 'java', SETTINGS);
+      const archive = unzipSync(new Uint8Array(await generated.blob.arrayBuffer()));
+      expect(strFromU8(archive['assets/minecraft/textures/block/fire_0.png.mcmeta'])).toBe(
+        fireMeta,
+      );
+    } finally {
+      globalWithCanvas.OffscreenCanvas = previous;
+    }
+  });
+
   it('generates a Japanese Java pack with localized metadata', async () => {
     const globalWithCanvas = globalThis as unknown as { OffscreenCanvas?: unknown };
     const previous = globalWithCanvas.OffscreenCanvas;

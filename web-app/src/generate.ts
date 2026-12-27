@@ -227,9 +227,11 @@ export async function generatePack(
       ];
     }
     for (const copy of editionData.textureCopies ?? []) {
-      files[
-        `assets/hanzi_vanilla/textures/${javaTextureFolder}/${copy.namespace}/${copy.relativePath}.png`
-      ] = [copy.bytes, { level: 0 }];
+      const copyPath = `assets/hanzi_vanilla/textures/${javaTextureFolder}/${copy.namespace}/${copy.relativePath}.png`;
+      files[copyPath] = [copy.bytes, { level: 0 }];
+      if (copy.metaBytes) {
+        files[`${copyPath}.mcmeta`] = [copy.metaBytes, { level: 6 }];
+      }
     }
   }
 
@@ -284,6 +286,9 @@ export async function generatePack(
         ? `assets/${block.namespace}/textures/${javaTextureFolder}/${block.relativePath}.png`
         : `textures/blocks/${block.relativePath}.png`;
     files[outputPath] = [png, { level: 0 }];
+    if (edition === 'java' && block.textureMetaBytes) {
+      files[`${outputPath}.mcmeta`] = [block.textureMetaBytes, { level: 6 }];
+    }
 
     onProgress?.(index + 1, total, block.baseName);
     if (index % 8 === 7) {

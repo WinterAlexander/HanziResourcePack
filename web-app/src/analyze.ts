@@ -89,6 +89,7 @@ interface JavaTextureRenderMode {
 
 interface Context {
   javaTextures: Map<string, TextureRecord>;
+  javaTextureMeta: Map<string, Uint8Array>;
   javaModels: Map<string, JavaModelDefinition>;
   javaModelSources: Map<string, string>;
   javaBlockstates: Map<string, JavaBlockstateRecord>;
@@ -789,6 +790,14 @@ async function processArchive(
       mergeJavaLang(javaLangFor(ctx, javaLang.script), javaLang.namespace, parsed);
       continue;
     }
+    const javaTextureMeta = parse.matchJavaTextureMeta(entry.path);
+    if (javaTextureMeta) {
+      const key = `${javaTextureMeta.namespace}:${javaTextureMeta.relativePath}`;
+      if (!ctx.javaTextureMeta.has(key)) {
+        ctx.javaTextureMeta.set(key, zip.read(entry));
+      }
+      continue;
+    }
     const javaTexture = parse.matchJavaTexture(entry.path);
     if (javaTexture) {
       const key = `${javaTexture.namespace}:${javaTexture.relativePath}`;
@@ -904,6 +913,14 @@ async function processLooseFile(
   if (javaLang) {
     const text = await source.file.text();
     mergeJavaLang(javaLangFor(ctx, javaLang.script), javaLang.namespace, parse.parseJavaLang(text));
+    return;
+  }
+  const javaTextureMeta = parse.matchJavaTextureMeta(path);
+  if (javaTextureMeta) {
+    const key = `${javaTextureMeta.namespace}:${javaTextureMeta.relativePath}`;
+    if (!ctx.javaTextureMeta.has(key)) {
+      ctx.javaTextureMeta.set(key, new Uint8Array(await source.file.arrayBuffer()));
+    }
     return;
   }
   const javaTexture = parse.matchJavaTexture(path);
@@ -1461,7 +1478,12 @@ function addVanillaTextureCopy(
     if (!record) {
       return null;
     }
-    copy = { namespace, relativePath, bytes: record.bytes };
+    copy = {
+      namespace,
+      relativePath,
+      bytes: record.bytes,
+      metaBytes: ctx.javaTextureMeta.get(textureKey),
+    };
     copies.set(textureKey, copy);
   }
   return `hanzi_vanilla:block/${namespace}/${relativePath}`;
@@ -1792,6 +1814,9 @@ function buildBlocks(
         hanziTraditional: traditional ?? simplified ?? japanese ?? '',
         hanziJapanese: japanese ?? traditional ?? simplified ?? '',
         textureBytes: record.bytes,
+        textureMetaBytes: ctx.javaTextureMeta.get(
+          `${record.namespace}:${record.relativePath}`,
+        ),
         textPadding: textPadding > 0 ? textPadding : undefined,
         textPaddingX: paddingX > 0 ? paddingX : undefined,
         textPaddingY: paddingY > 0 ? paddingY : undefined,
@@ -2238,6 +2263,7 @@ export async function analyzeSources(
 ): Promise<AnalysisResult> {
   const ctx: Context = {
     javaTextures: new Map(),
+    javaTextureMeta: new Map(),
     javaModels: new Map(),
     javaModelSources: new Map(),
     javaBlockstates: new Map(),
