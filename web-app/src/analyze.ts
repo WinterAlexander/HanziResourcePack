@@ -43,6 +43,8 @@ interface Context {
   javaBaseProcessed: boolean;
   javaVersionId?: string;
   packFormat?: number;
+  bedrockMinEngineVersion?: [number, number, number];
+  bedrockMinEnginePriority?: number;
   warnings: string[];
 }
 
@@ -157,7 +159,7 @@ function selectAssetTranslation(
 }
 
 function isArchiveExtension(ext: string): boolean {
-  return ext === '.jar' || ext === '.zip' || ext === '.mcpack' || ext === '.mcaddon';
+  return ext === '.jar' || ext === '.zip';
 }
 
 function bedrockPriority(path: string, fromFolder: boolean): number {
@@ -200,7 +202,10 @@ function decodeText(bytes: Uint8Array): string {
 }
 
 function isOwnGeneratedResourcePack(name: string): boolean {
-  return /^hanziresourcepack-(?:java|bedrock)\.zip$/i.test(name);
+  return (
+    /^hanziresourcepack-java(?:-[a-z0-9._-]+)?\.zip$/i.test(name) ||
+    /^hanziresourcepack-bedrock(?:-[a-z0-9._-]+)?\.mcpack$/i.test(name)
+  );
 }
 
 function matchResourcePackZipPath(
@@ -285,6 +290,20 @@ function storeBedrockTexture(ctx: Context, relativePath: string, bytes: Uint8Arr
   }
 }
 
+function recordBedrockManifest(ctx: Context, text: string, priority: number): void {
+  const version = parse.parseBedrockMinEngineVersion(text);
+  if (!version) {
+    return;
+  }
+  if (
+    ctx.bedrockMinEngineVersion === undefined ||
+    priority < (ctx.bedrockMinEnginePriority ?? Infinity)
+  ) {
+    ctx.bedrockMinEngineVersion = version;
+    ctx.bedrockMinEnginePriority = priority;
+  }
+}
+
 function mergeBedrockLang(
   target: Map<string, BedrockLangRecord>,
   incoming: Map<string, string>,
@@ -349,6 +368,7 @@ async function processArchive(
 
   const zip = new ZipArchive(bytes);
   const entries = zip.entries.filter((entry) => !entry.isDirectory);
+  const isJavaJar = parse.extensionOf(archivePath) === '.jar';
 
   const rootVersionEntry = entries.find((entry) => entry.path === 'version.json');
   let isBaseJar = false;
@@ -403,6 +423,11 @@ async function processArchive(
   const assetObjectEntries = new Map<string, ZipEntry>();
 
   for (const entry of entries) {
+    if (!isJavaJar && parse.isBedrockManifestPath(entry.path)) {
+      const path = `${archivePath}/${entry.path}`;
+      recordBedrockManifest(ctx, decodeText(zip.read(entry)), bedrockPriority(path, false));
+      continue;
+    }
     if (parse.isRelevantAssetPath(entry.path)) {
       assetEntries.push(entry);
       continue;
@@ -488,20 +513,22 @@ async function processArchive(
       }
       continue;
     }
-    const bedrockTexture = parse.matchBedrockTexture(entry.path);
-    if (bedrockTexture) {
-      const priority = bedrockPriority(`${archivePath}/${entry.path}`, false);
-      const existing = ctx.bedrockTextures.get(bedrockTexture);
-      if (!existing || priority < existing.priority) {
-        storeBedrockTexture(ctx, bedrockTexture, zip.read(entry), priority);
+    if (!isJavaJar) {
+      const bedrockTexture = parse.matchBedrockTexture(entry.path);
+      if (bedrockTexture) {
+        const priority = bedrockPriority(`${archivePath}/${entry.path}`, false);
+        const existing = ctx.bedrockTextures.get(bedrockTexture);
+        if (!existing || priority < existing.priority) {
+          storeBedrockTexture(ctx, bedrockTexture, zip.read(entry), priority);
+        }
+        continue;
       }
-      continue;
-    }
-    const bedrockLangScript = parse.matchBedrockLang(entry.path);
-    if (bedrockLangScript) {
-      const priority = bedrockPriority(`${archivePath}/${entry.path}`, false);
-      const parsed = parse.parseBedrockLang(decodeText(zip.read(entry)));
-      mergeBedrockLang(bedrockLangFor(ctx, bedrockLangScript), parsed, priority);
+      const bedrockLangScript = parse.matchBedrockLang(entry.path);
+      if (bedrockLangScript) {
+        const priority = bedrockPriority(`${archivePath}/${entry.path}`, false);
+        const parsed = parse.parseBedrockLang(decodeText(zip.read(entry)));
+        mergeBedrockLang(bedrockLangFor(ctx, bedrockLangScript), parsed, priority);
+      }
     }
   }
 
@@ -719,8 +746,19 @@ function buildEditionAnalysis(
     blocks,
     textureCount: ctx.bedrockTextures.size,
     namespaces: [],
+    minEngineVersion: ctx.bedrockMinEngineVersion,
     warnings,
   };
+}
+
+function isPreResourcePackVersion(version: string): boolean {
+  const match = version.match(/^1\.(\d+)(?:\.(\d+))?(?:$|[-_ ])/i);
+  if (!match) {
+    return false;
+  }
+  const minor = Number(match[1]);
+  const patch = match[2] === undefined ? 0 : Number(match[2]);
+  return minor < 6 || (minor === 6 && patch < 1);
 }
 
 function resolvePackFormat(ctx: Context): number | undefined {
@@ -865,7 +903,7 @@ async function scanZipNamespaces(
     const ext = parse.extensionOf(entry.path);
     if (
       depth < 4 &&
-      (ext === '.jar' || ext === '.zip' || ext === '.mcaddon' || ext === '.mcpack') &&
+      (ext === '.jar' || ext === '.zip') &&
       !isIgnoredNestedArchive(entry.path)
     ) {
       nested.push(entry);
@@ -950,6 +988,7 @@ export async function analyzeSources(
     script: ChineseScript;
     source: SourceFile;
   }> = [];
+  const bedrockManifestSources: SourceFile[] = [];
 
   for (const source of sources) {
     const path = parse.normalizePath(source.path || source.file.name);
@@ -994,7 +1033,7 @@ export async function analyzeSources(
         } else {
           modJars.push(source);
         }
-      } else if (ext === '.zip' || ext === '.mcpack' || ext === '.mcaddon') {
+      } else if (ext === '.zip') {
         const relevantZip =
           ext !== '.zip' ||
           /(?:^|\/)(?:resource_packs|behavior_packs|mods|versions)\//i.test(path);
@@ -1005,6 +1044,8 @@ export async function analyzeSources(
         versionJsonSources.push(source);
       } else if (parse.isMmcPackPath(path)) {
         mmcPackSources.push(source);
+      } else if (parse.isBedrockManifestPath(path)) {
+        bedrockManifestSources.push(source);
       } else if (parse.isRelevantAssetPath(path)) {
         looseAssetSources.push(source);
       }
@@ -1014,8 +1055,26 @@ export async function analyzeSources(
       versionJsonSources.push(source);
     } else if (parse.isMmcPackPath(path)) {
       mmcPackSources.push(source);
+    } else if (parse.isBedrockManifestPath(path)) {
+      bedrockManifestSources.push(source);
     } else if (parse.isRelevantAssetPath(path)) {
       looseAssetSources.push(source);
+    }
+  }
+
+  for (const source of bedrockManifestSources) {
+    if (shouldCancel()) {
+      throw abortError();
+    }
+    try {
+      const path = parse.normalizePath(source.path || source.file.name);
+      recordBedrockManifest(
+        ctx,
+        await source.file.text(),
+        bedrockPriority(path, source.fromFolder),
+      );
+    } catch {
+      ctx.warnings.push(`Could not read ${basename(source.path || source.file.name)}.`);
     }
   }
 
@@ -1343,10 +1402,33 @@ export async function analyzeSources(
     ctx.javaBaseProcessed ||
     ctx.preferredVersions.size > 0 ||
     ctx.versionFormats.size > 0;
+  const hasBedrockData =
+    ctx.bedrockTextures.size > 0 || ctx.bedrockLang.size > 0 || ctx.bedrockLangTw.size > 0;
+  if (hasJavaData && hasBedrockData) {
+    throw new Error(
+      'Mixed input detected: select either a Java installation or a Bedrock resource pack.',
+    );
+  }
   if (hasJavaData) {
+    const detectedJavaVersion = ctx.javaVersionId ?? desiredVersionOf(ctx);
+    if (detectedJavaVersion && isPreResourcePackVersion(detectedJavaVersion)) {
+      throw new Error(
+        `Unsupported Minecraft version: ${detectedJavaVersion} predates resource packs. Minecraft Java 1.6.1 or newer is required.`,
+      );
+    }
+    if (ctx.packFormat === undefined) {
+      throw new Error(
+        'Could not detect Java pack format from the selected installation. Make sure the Minecraft version files are present.',
+      );
+    }
     editions.java = buildEditionAnalysis('java', ctx);
   }
-  if (ctx.bedrockTextures.size > 0 || ctx.bedrockLang.size > 0 || ctx.bedrockLangTw.size > 0) {
+  if (hasBedrockData) {
+    if (ctx.bedrockMinEngineVersion === undefined) {
+      throw new Error(
+        'Could not detect Bedrock min engine version from the selected installation. Make sure the Bedrock manifest.json is present.',
+      );
+    }
     editions.bedrock = buildEditionAnalysis('bedrock', ctx);
   }
 

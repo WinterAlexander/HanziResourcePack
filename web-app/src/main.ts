@@ -59,9 +59,6 @@ const elements = {
   maxFontSize: byId<HTMLInputElement>('max-font-size'),
   textOpacity: byId<HTMLInputElement>('text-opacity'),
   opacityOutput: byId<HTMLOutputElement>('opacity-output'),
-  javaPackFormat: byId<HTMLInputElement>('java-pack-format'),
-  packFormatHint: byId<HTMLElement>('pack-format-hint'),
-  bedrockMinEngine: byId<HTMLInputElement>('bedrock-min-engine'),
   analysisSummary: byId<HTMLDivElement>('analysis-summary'),
   translationError: byId<HTMLDivElement>('translation-error'),
   previewSection: byId<HTMLDivElement>('preview-section'),
@@ -159,6 +156,8 @@ function getGuideCards(os: OperatingSystem): GuideCard[] {
     macos: [{ value: '~/Library/Application Support/MultiMC' }],
     linux: [{ value: '~/.local/share/multimc' }],
   };
+  const multimcNote =
+    'MultiMC is often portable: choose the folder where MultiMC was extracted (the folder containing the MultiMC app and <code>instances</code>).';
   const modrinthPaths: Record<OperatingSystem, GuidePath[]> = {
     windows: [
       { value: '%APPDATA%\\ModrinthApp' },
@@ -181,12 +180,12 @@ function getGuideCards(os: OperatingSystem): GuideCard[] {
   const bedrockPaths: Record<OperatingSystem, GuidePath[]> = {
     windows: [
       {
-        value: '%APPDATA%\\Minecraft Bedrock\\Users\\Shared\\games\\com.mojang\\resource_packs',
+        value: '%APPDATA%\\Minecraft Bedrock\\Users\\Shared\\games\\com.mojang',
         label: 'New (1.21.120+)',
       },
       {
         value:
-          '%LOCALAPPDATA%\\Packages\\Microsoft.MinecraftUWP_8wekyb3d8bbwe\\LocalState\\games\\com.mojang\\resource_packs',
+          '%LOCALAPPDATA%\\Packages\\Microsoft.MinecraftUWP_8wekyb3d8bbwe\\LocalState\\games\\com.mojang',
         label: 'Older versions',
       },
     ],
@@ -194,12 +193,9 @@ function getGuideCards(os: OperatingSystem): GuideCard[] {
     linux: [],
   };
   const bedrockNotes: Record<OperatingSystem, string> = {
-    windows:
-      'Look for the <code>vanilla</code> pack or another full resource pack inside <code>resource_packs</code>.',
-    macos:
-      'Minecraft Bedrock is not available natively on macOS. If you have a Bedrock resource pack folder or a <code>.mcpack</code> / <code>.zip</code> copy, drop it here.',
-    linux:
-      'Minecraft Bedrock is not available natively on Linux. If you have a Bedrock resource pack folder or a <code>.mcpack</code> / <code>.zip</code> copy, drop it here.',
+    windows: '',
+    macos: 'Minecraft Bedrock is not available natively on macOS.',
+    linux: 'Minecraft Bedrock is not available natively on Linux.',
   };
 
   const steps = FOLDER_STEPS;
@@ -232,7 +228,7 @@ function getGuideCards(os: OperatingSystem): GuideCard[] {
       what: 'Choose the MultiMC folder that contains <code>instances</code>, <code>assets</code>, and <code>libraries</code>.',
       paths: multimcPaths[os],
       steps: multimcPaths[os].length > 0 ? steps : undefined,
-      note: 'MultiMC is often portable: on Windows choose the folder where MultiMC was extracted (the folder containing the MultiMC app and <code>instances</code>).',
+      note: multimcNote,
     },
     {
       type: 'java-modrinth',
@@ -261,14 +257,14 @@ function getGuideCards(os: OperatingSystem): GuideCard[] {
       title: 'Other launcher / modpack',
       what: `Choose your launcher's main data folder, or drop an extracted modpack/instance folder or modpack <code>.zip</code>. Most launchers have an "Open Folder" button on the instance.`,
       paths: [],
-      note: 'Works with ATLauncher, GDLauncher, custom launcher folders, and modpack archives. If vanilla blocks are missing, choose a complete installation folder that includes your Minecraft version jar or assets folder.',
+      note: 'Should work with ATLauncher, GDLauncher, custom launcher folders, and modpack archives. If vanilla blocks are missing, choose a complete installation folder that includes your Minecraft version jar or assets folder.',
     },
     {
       type: 'bedrock',
       badge: 'Bedrock Edition',
       badgeClass: 'badge-bedrock',
-      title: 'Bedrock resource pack',
-      what: 'Choose a Bedrock resource pack folder, or drop a <code>.mcpack</code> / <code>.zip</code> copy of the vanilla pack. It needs <code>manifest.json</code>, <code>textures/blocks</code>, and <code>texts/zh_CN.lang</code>.',
+      title: 'Bedrock installation',
+      what: 'Choose your Bedrock <code>com.mojang</code> installation folder. It needs <code>resource_packs</code> with a <code>manifest.json</code>, <code>textures/blocks</code>, and <code>texts/zh_CN.lang</code>.',
       paths: bedrockPaths[os],
       steps: bedrockPaths[os].length > 0 ? steps : undefined,
       note: bedrockNotes[os],
@@ -386,9 +382,7 @@ let analysisToken = 0;
 let analyzing = false;
 let generating = false;
 let section1Complete = false;
-let packFormatTouched = false;
 const canvasBlocked = !canReadCanvasPixels();
-const selectedEditions = new Set<Edition>();
 let previewItems: PreviewItem[] = [];
 let selectedJavaVersion: string | null = null;
 let previewToken = 0;
@@ -435,8 +429,6 @@ function getSettings(): Settings {
   const maxFontText = elements.maxFontSize.value.trim();
   const maxFont = maxFontText === '' ? NaN : Number(maxFontText);
   const opacity = Number(elements.textOpacity.value);
-  const packFormatText = elements.javaPackFormat.value.trim();
-  const packFormat = packFormatText === '' ? NaN : Number(packFormatText);
   const script = elements.chineseScript.value === 'traditional' ? 'traditional' : 'simplified';
   const pronunciationValue = elements.pronunciation.value;
   const pronunciation =
@@ -452,11 +444,6 @@ function getSettings(): Settings {
     maxFontSize:
       Number.isFinite(maxFont) && maxFont > 0 ? clamp(Math.round(maxFont), 4, 2048) : 0,
     textOpacity: Number.isFinite(opacity) ? clamp(opacity / 100, 0, 1) : 1,
-    javaPackFormat:
-      Number.isFinite(packFormat) && packFormat >= 1
-        ? packFormat
-        : analysis?.editions.java?.packFormat ?? 42,
-    bedrockMinEngine: elements.bedrockMinEngine.value.trim() || '1.20.0',
   };
 }
 
@@ -466,21 +453,6 @@ function updateOpacityOutput(): void {
 }
 
 
-
-function updatePackFormatHint(): void {
-  const detected = analysis?.editions.java?.packFormat;
-  const version = analysis?.editions.java?.versionId;
-  if (packFormatTouched) {
-    elements.packFormatHint.textContent =
-      detected !== undefined
-        ? `Detected ${detected}${version ? ` for Minecraft ${version}` : ''}; your override is kept.`
-        : 'Manual override.';
-  } else if (detected !== undefined) {
-    elements.packFormatHint.textContent = `Detected${version ? ` from Minecraft ${version}` : ''}: ${detected}.`;
-  } else {
-    elements.packFormatHint.textContent = 'Auto-detected from your installation when available.';
-  }
-}
 
 function updateSectionLocks(): void {
   const locked = !section1Complete;
@@ -492,11 +464,16 @@ function updateSectionLocks(): void {
   elements.outputPanel.setAttribute('aria-disabled', String(locked));
 }
 
+function clearSelectionError(): void {
+  elements.scanStatus.classList.remove('is-error');
+  elements.outputPanel.classList.remove('has-error');
+}
+
 function updateGenerateButton(): void {
   updateSectionLocks();
   const hasBlocks =
     analysis !== null &&
-    [...selectedEditions].some(
+    (['java', 'bedrock'] as Edition[]).some(
       (edition) => (analysis?.editions[edition]?.blocks.length ?? 0) > 0,
     );
   const hasConflict = translationConflicts.length > 0;
@@ -517,6 +494,10 @@ function renderInstallation(): void {
   const hasSelection = sourceFiles.length > 0;
   elements.dropzone.hidden = hasSelection;
   elements.installation.hidden = !hasSelection;
+  elements.installation.classList.toggle(
+    'is-attention',
+    hasSelection && !analyzing && !selectedJavaVersion && installationVersions.length > 0,
+  );
   elements.installationVersions.replaceChildren();
   if (!hasSelection) {
     elements.installationName.textContent = '';
@@ -607,9 +588,7 @@ function chooseJavaVersion(version: string): void {
   renderInstallation();
   if (analysis && analysis.editions.java?.versionId === version) {
     updateSection1Readiness();
-    elements.scanStatus.textContent = '';
-    updateGenerateButton();
-    renderInstallation();
+    void showReadyAnalysis(analysisToken);
     return;
   }
   void runAnalysis();
@@ -699,11 +678,6 @@ function refreshResourcePackTranslations(): void {
   const script = elements.chineseScript.value === 'traditional' ? 'traditional' : 'simplified';
   const resolution = applyResourcePackTranslations(analysis, [...selectedResourcePacks], script);
   translationConflicts = resolution.conflicts;
-  for (const edition of ['java', 'bedrock'] as Edition[]) {
-    if ((analysis.editions[edition]?.blocks.length ?? 0) > 0) {
-      selectedEditions.add(edition);
-    }
-  }
   renderTranslationError();
   renderAnalysisSummary();
   renderGlobalWarnings();
@@ -732,13 +706,9 @@ function pickPreviewBlocks(): BlockEntry[] {
     return [];
   }
   const order: Edition[] = ['java', 'bedrock'];
-  const primary =
-    order.find(
-      (edition) =>
-        selectedEditions.has(edition) &&
-        (analysis?.editions[edition]?.blocks.length ?? 0) > 0,
-    ) ??
-    order.find((edition) => (analysis?.editions[edition]?.blocks.length ?? 0) > 0);
+  const primary = order.find(
+    (edition) => (analysis?.editions[edition]?.blocks.length ?? 0) > 0,
+  );
   if (!primary) {
     return [];
   }
@@ -880,24 +850,23 @@ function renderEmptySummary(): void {
   elements.previewSection.hidden = true;
 }
 
+function showSelectionError(message: string): void {
+  elements.scanStatus.textContent = message;
+  elements.scanStatus.classList.add('is-error');
+  elements.outputPanel.classList.add('has-error');
+  elements.analysisSummary.className = 'summary empty';
+  elements.analysisSummary.replaceChildren();
+  const errorText = document.createElement('p');
+  errorText.className = 'summary-error';
+  errorText.textContent = message;
+  elements.analysisSummary.append(errorText);
+}
+
 function renderEditionCard(edition: Edition, info: EditionAnalysis): string {
-  const checked = selectedEditions.has(edition) && info.blocks.length > 0;
-  const disabled = info.blocks.length === 0;
   const versionPill =
     edition === 'java' && info.versionId
       ? `<span class="pill">Minecraft ${escapeHtml(info.versionId)}</span>`
       : '';
-  const stats =
-    edition === 'java'
-      ? `<div class="stats">
-          <div class="stat"><strong>${info.blocks.length.toLocaleString()}</strong><span>blocks ready</span></div>
-          <div class="stat"><strong>${info.textureCount.toLocaleString()}</strong><span>textures found</span></div>
-          <div class="stat"><strong>${info.namespaces.length.toLocaleString()}</strong><span>namespaces</span></div>
-        </div>`
-      : `<div class="stats two">
-          <div class="stat"><strong>${info.blocks.length.toLocaleString()}</strong><span>blocks ready</span></div>
-          <div class="stat"><strong>${info.textureCount.toLocaleString()}</strong><span>textures found</span></div>
-        </div>`;
   let namespaces = '';
   if (edition === 'java' && info.namespaces.length > 0) {
     const visible = info.namespaces.slice(0, 12);
@@ -913,13 +882,9 @@ function renderEditionCard(edition: Edition, info: EditionAnalysis): string {
       : '';
   return `<div class="edition-card">
     <div class="edition-head">
-      <label class="edition-check">
-        <input type="checkbox" data-edition="${edition}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''} />
-        <span>${EDITION_LABELS[edition]}</span>
-      </label>
+      <strong class="edition-title">${EDITION_LABELS[edition]}</strong>
       ${versionPill}
     </div>
-    ${stats}
     ${namespaces}
     ${note}
     ${warnings}
@@ -937,7 +902,7 @@ function renderAnalysisSummary(): void {
 
   if (!analysis || entries.length === 0) {
     elements.analysisSummary.className = 'summary empty';
-    elements.analysisSummary.innerHTML = `<p class="summary-error">No Minecraft Java or Bedrock block textures were found.</p><p>Select a .minecraft or Prism Launcher folder, a modpack archive, a version jar, or a Bedrock resource pack folder such as resource_packs/vanilla.</p>`;
+    elements.analysisSummary.innerHTML = `<p class="summary-error">No Minecraft Java or Bedrock block textures were found.</p><p>Select a complete Minecraft Java or Bedrock installation folder, such as .minecraft, a launcher data folder, or com.mojang.</p>`;
     return;
   }
 
@@ -945,20 +910,6 @@ function renderAnalysisSummary(): void {
   elements.analysisSummary.innerHTML = entries
     .map(([edition, info]) => renderEditionCard(edition, info))
     .join('');
-
-  elements.analysisSummary
-    .querySelectorAll<HTMLInputElement>('input[data-edition]')
-    .forEach((input) => {
-      input.addEventListener('change', () => {
-        const edition = input.dataset.edition as Edition;
-        if (input.checked) {
-          selectedEditions.add(edition);
-        } else {
-          selectedEditions.delete(edition);
-        }
-        updateGenerateButton();
-      });
-    });
 }
 
 function renderGlobalWarnings(): void {
@@ -1032,10 +983,8 @@ function clearSources(): void {
   translationConflicts = [];
   analysisToken++;
   analysis = null;
-  selectedEditions.clear();
   selectedJavaVersion = null;
   section1Complete = false;
-  packFormatTouched = false;
   analyzing = false;
   elements.packTranslationsField.hidden = true;
   elements.packTranslations.replaceChildren();
@@ -1044,12 +993,11 @@ function clearSources(): void {
   elements.folderInput.value = '';
   elements.filesInput.value = '';
   elements.scanStatus.textContent = '';
-  elements.javaPackFormat.value = '42';
+  clearSelectionError();
   renderInstallation();
   clearPreviews();
   renderEmptySummary();
   clearResults();
-  updatePackFormatHint();
   updateGenerateButton();
 }
 
@@ -1059,6 +1007,8 @@ function selectInstallation(sources: SourceFile[], label: string): void {
   }
   sourceFiles = sources;
   installationName = label;
+  installationVersions = [];
+  installationHasBedrock = false;
   selectedJavaVersion = null;
   selectedResourcePacks = new Set<string>();
   translationConflicts = [];
@@ -1066,10 +1016,39 @@ function selectInstallation(sources: SourceFile[], label: string): void {
   void runAnalysis();
 }
 
+async function showReadyAnalysis(token: number): Promise<void> {
+  if (!analysis || token !== analysisToken) {
+    return;
+  }
+  const result = analysis;
+  const availablePackIds = new Set(result.resourcePacks.map((pack) => pack.id));
+  for (const id of [...selectedResourcePacks]) {
+    if (!availablePackIds.has(id)) {
+      selectedResourcePacks.delete(id);
+    }
+  }
+  const script =
+    elements.chineseScript.value === 'traditional' ? 'traditional' : 'simplified';
+  translationConflicts = applyResourcePackTranslations(
+    result,
+    [...selectedResourcePacks],
+    script,
+  ).conflicts;
+  renderResourcePackControls();
+  renderTranslationError();
+  renderInstallation();
+  elements.scanStatus.textContent = section1Complete
+    ? ''
+    : 'Select a Minecraft version to continue.';
+  renderAnalysisSummary();
+  renderGlobalWarnings();
+  updateGenerateButton();
+  await setupPreviews(token);
+}
+
 async function runAnalysis(): Promise<void> {
   const token = ++analysisToken;
   analysis = null;
-  selectedEditions.clear();
   section1Complete = false;
   analyzing = false;
   translationConflicts = [];
@@ -1082,6 +1061,7 @@ async function runAnalysis(): Promise<void> {
   elements.translationError.replaceChildren();
   elements.packTranslationsField.hidden = true;
   elements.packTranslations.replaceChildren();
+  clearSelectionError();
 
   if (sourceFiles.length === 0) {
     renderInstallation();
@@ -1115,41 +1095,17 @@ async function runAnalysis(): Promise<void> {
     analysis = result;
     installationVersions = result.javaVersionDetails;
     installationHasBedrock = Boolean(result.editions.bedrock);
-    const availablePackIds = new Set(result.resourcePacks.map((pack) => pack.id));
-    for (const id of [...selectedResourcePacks]) {
-      if (!availablePackIds.has(id)) {
-        selectedResourcePacks.delete(id);
-      }
-    }
-    const script =
-      elements.chineseScript.value === 'traditional' ? 'traditional' : 'simplified';
-    translationConflicts = applyResourcePackTranslations(
-      result,
-      [...selectedResourcePacks],
-      script,
-    ).conflicts;
     const ready = updateSection1Readiness();
     analyzing = false;
-    renderResourcePackControls();
-    renderTranslationError();
-    renderInstallation();
-    for (const edition of ['java', 'bedrock'] as Edition[]) {
-      if ((result.editions[edition]?.blocks.length ?? 0) > 0) {
-        selectedEditions.add(edition);
-      }
+    if (!ready) {
+      renderInstallation();
+      elements.scanStatus.textContent = 'Select a Minecraft version to continue.';
+      elements.analysisSummary.className = 'summary empty';
+      elements.analysisSummary.textContent = 'Select a Minecraft version to continue.';
+      updateGenerateButton();
+      return;
     }
-    elements.scanStatus.textContent = ready ? '' : 'Select a Minecraft version to continue.';
-    renderAnalysisSummary();
-    renderGlobalWarnings();
-    if (!packFormatTouched) {
-      const detected = result.editions.java?.packFormat;
-      if (detected !== undefined) {
-        elements.javaPackFormat.value = String(detected);
-      }
-    }
-    updateGenerateButton();
-    updatePackFormatHint();
-    await setupPreviews(token);
+    await showReadyAnalysis(token);
   } catch (error) {
     if (token !== analysisToken || (error instanceof Error && error.name === 'AbortError')) {
       return;
@@ -1162,7 +1118,16 @@ async function runAnalysis(): Promise<void> {
     elements.packTranslationsField.hidden = true;
     elements.packTranslations.replaceChildren();
     elements.analysisSummary.className = 'summary empty';
-    elements.analysisSummary.textContent = `Could not read the selected files: ${error instanceof Error ? error.message : String(error)}`;
+    const message = error instanceof Error ? error.message : String(error);
+    if (
+      message.startsWith('Mixed input') ||
+      message.startsWith('Could not detect') ||
+      message.startsWith('Unsupported Minecraft version')
+    ) {
+      showSelectionError(message);
+    } else {
+      elements.analysisSummary.textContent = `Could not read the selected files: ${message}`;
+    }
   } finally {
     if (token === analysisToken) {
       analyzing = false;
@@ -1177,8 +1142,7 @@ async function generateSelected(): Promise<void> {
     return;
   }
   const editions = (['java', 'bedrock'] as Edition[]).filter(
-    (edition) =>
-      selectedEditions.has(edition) && (analysis?.editions[edition]?.blocks.length ?? 0) > 0,
+    (edition) => (analysis?.editions[edition]?.blocks.length ?? 0) > 0,
   );
   if (editions.length === 0) {
     return;
@@ -1329,7 +1293,11 @@ elements.folderInput.addEventListener('change', () => {
     fromFolder: true,
   }));
   const roots = [...new Set(sources.map((source) => source.path.split('/')[0]).filter(Boolean))];
-  selectInstallation(sources, roots.length > 0 ? roots.join(', ') : 'Folder');
+  if (roots.length > 1) {
+    showSelectionError('Select a single Minecraft installation.');
+    return;
+  }
+  selectInstallation(sources, roots.length > 0 ? roots[0] : 'Folder');
 });
 
 elements.filesInput.addEventListener('change', () => {
@@ -1338,12 +1306,16 @@ elements.filesInput.addEventListener('change', () => {
   if (files.length === 0) {
     return;
   }
+  if (files.length > 1) {
+    showSelectionError('Select a single Minecraft installation.');
+    return;
+  }
   const sources: SourceFile[] = files.map((file) => ({
     path: file.name,
     file,
     fromFolder: false,
   }));
-  selectInstallation(sources, files.map((file) => file.name).join(', '));
+  selectInstallation(sources, files[0].name);
 });
 
 elements.clearInstallation.addEventListener('click', clearSources);
@@ -1373,9 +1345,13 @@ elements.dropzone.addEventListener('drop', async (event) => {
     return;
   }
   const collected = await collectDropped(event.dataTransfer);
+  if (collected.labels.length > 1) {
+    showSelectionError('Select a single Minecraft installation.');
+    return;
+  }
   selectInstallation(
     collected.sources,
-    collected.labels.join(', ') || 'Selected files',
+    collected.labels[0] || 'Selected files',
   );
 });
 
@@ -1398,10 +1374,6 @@ elements.chineseScript.addEventListener('change', () => {
 });
 elements.pronunciation.addEventListener('change', schedulePreviewRender);
 elements.hardMode.addEventListener('change', schedulePreviewRender);
-elements.javaPackFormat.addEventListener('input', () => {
-  packFormatTouched = true;
-  updatePackFormatHint();
-});
 
 elements.osButtons.addEventListener('click', (event) => {
   const target = event.target;
@@ -1436,5 +1408,4 @@ if (canvasBlocked) {
 renderPickerGuide();
 renderInstallation();
 updateOpacityOutput();
-updatePackFormatHint();
 updateGenerateButton();

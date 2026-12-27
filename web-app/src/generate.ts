@@ -58,11 +58,6 @@ function makeUuid(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-function parseEngineVersion(input: string): [number, number, number] {
-  const numbers = (input.match(/\d+/g) ?? []).map((value) => Math.max(0, Math.floor(Number(value))));
-  return [numbers[0] ?? 1, numbers[1] ?? 20, numbers[2] ?? 0];
-}
-
 function yieldToMain(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -96,11 +91,12 @@ export async function generatePack(
     files[edition === 'java' ? 'pack.png' : 'pack_icon.png'] = [icon, { level: 0 }];
   }
 
+  let javaTextureFolder = 'block';
   if (edition === 'java') {
-    const packFormat = Math.max(
-      1,
-      Math.floor(Number.isFinite(settings.javaPackFormat) ? settings.javaPackFormat : 42),
-    );
+    if (editionData.packFormat === undefined) {
+      throw new Error('Could not detect Java pack format from the selected installation.');
+    }
+    const packFormat = Math.max(1, Math.floor(editionData.packFormat));
     const packSection =
       packFormat >= 65
         ? {
@@ -114,7 +110,13 @@ export async function generatePack(
           };
     const meta = { pack: packSection };
     files['pack.mcmeta'] = [strToU8(`${JSON.stringify(meta, null, 2)}\n`), { level: 6 }];
+    javaTextureFolder = packFormat < 4 ? 'blocks' : 'block';
   } else {
+    if (editionData.minEngineVersion === undefined) {
+      throw new Error(
+        'Could not detect Bedrock min engine version from the selected installation.',
+      );
+    }
     const manifest = {
       format_version: 2,
       header: {
@@ -122,7 +124,7 @@ export async function generatePack(
         description: settings.packName,
         uuid: makeUuid(),
         version: [1, 0, 0],
-        min_engine_version: parseEngineVersion(settings.bedrockMinEngine),
+        min_engine_version: editionData.minEngineVersion,
       },
       modules: [
         {
@@ -161,7 +163,7 @@ export async function generatePack(
     const png = await canvasToPng(canvas);
     const outputPath =
       edition === 'java'
-        ? `assets/${block.namespace}/textures/block/${block.relativePath}.png`
+        ? `assets/${block.namespace}/textures/${javaTextureFolder}/${block.relativePath}.png`
         : `textures/blocks/${block.relativePath}.png`;
     files[outputPath] = [png, { level: 0 }];
 
@@ -180,7 +182,14 @@ export async function generatePack(
   const archive = zipSync(files, { level: 6 });
   const blob = new Blob([archive], { type: 'application/zip' });
   const baseName = sanitizeFilename(settings.packName) || 'HanziResourcePack';
-  const filename = edition === 'java' ? `${baseName}-Java.zip` : `${baseName}-Bedrock.mcpack`;
+  const editionLabel = edition === 'java' ? 'Java' : 'Bedrock';
+  const version =
+    edition === 'java'
+      ? editionData.versionId
+        ? sanitizeFilename(editionData.versionId)
+        : ''
+      : editionData.minEngineVersion?.join('.') ?? '';
+  const filename = `${baseName}-${editionLabel}${version ? `-${version}` : ''}.${edition === 'java' ? 'zip' : 'mcpack'}`;
 
   return {
     edition,

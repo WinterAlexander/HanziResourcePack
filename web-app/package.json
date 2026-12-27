@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run"
   },
   "dependencies": {
     "@fontsource-variable/noto-sans-sc": "^5.3.2",
@@ -14,7 +15,9 @@
     "pinyin-pro": "^3.29.5"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "typescript": "^5.9.3",
-    "vite": "^8.4.6"
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   }
 }

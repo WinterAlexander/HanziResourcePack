@@ -1,7 +1,7 @@
 import type { ChineseScript } from './types';
 
-const JAVA_TEXTURE = /(?:^|\/)assets\/([^/]+)\/textures\/block\/(.+)\.png$/i;
-const JAVA_LANG = /(?:^|\/)assets\/([^/]+)\/lang\/zh_(cn|tw)\.json$/i;
+const JAVA_TEXTURE = /(?:^|\/)assets\/([^/]+)\/textures\/blocks?\/(.+)\.png$/i;
+const JAVA_LANG = /(?:^|\/)assets\/([^/]+)\/lang\/zh_(cn|tw)\.(?:json|lang)$/i;
 const BEDROCK_TEXTURE = /(?:^|\/)textures\/blocks\/(.+)\.png$/i;
 const BEDROCK_LANG = /(?:^|\/)texts\/zh_(cn|tw)\.lang$/i;
 const ROOT_VERSION_JSON = /(?:^|\/)version\.json$/i;
@@ -37,6 +37,27 @@ const BLOCK_SUFFIXES = [
 ];
 
 const PACK_FORMATS: Record<string, number> = {
+  '1.6.1': 1,
+  '1.6.2': 1,
+  '1.6.4': 1,
+  '1.7': 1,
+  '1.7.2': 1,
+  '1.7.4': 1,
+  '1.7.5': 1,
+  '1.7.6': 1,
+  '1.7.7': 1,
+  '1.7.8': 1,
+  '1.7.9': 1,
+  '1.7.10': 1,
+  '1.8': 1,
+  '1.8.1': 1,
+  '1.8.2': 1,
+  '1.8.3': 1,
+  '1.8.4': 1,
+  '1.8.5': 1,
+  '1.8.6': 1,
+  '1.8.7': 1,
+  '1.8.8': 1,
   '1.8.9': 1,
   '1.9': 2,
   '1.9.1': 2,
@@ -158,17 +179,17 @@ export function parseAssetIndex(text: string): {
     const parsed = JSON.parse(text.replace(/^\uFEFF/, '')) as {
       objects?: Record<string, { hash?: unknown }>;
     };
-    for (const [locale, script] of [
-      ['zh_cn', 'simplified'],
-      ['zh_tw', 'traditional'],
-    ] as const) {
-      const entry = parsed.objects?.[`minecraft/lang/${locale}.json`];
-      if (entry && typeof entry.hash === 'string') {
-        const hash = entry.hash.toLowerCase();
-        if (/^[0-9a-f]{40}$/.test(hash)) {
-          result[script] = hash;
-        }
+    for (const [key, entry] of Object.entries(parsed.objects ?? {})) {
+      const match = key.match(/^(?:minecraft\/)?lang\/zh[_-]?(cn|tw)\.(?:json|lang)$/i);
+      if (!match || !entry || typeof entry.hash !== 'string') {
+        continue;
       }
+      const hash = entry.hash.toLowerCase();
+      if (!/^[0-9a-f]{40}$/.test(hash)) {
+        continue;
+      }
+      const script = match[1].toLowerCase() === 'tw' ? 'traditional' : 'simplified';
+      result[script] = hash;
     }
   } catch {
     return {};
@@ -221,6 +242,29 @@ export function matchBedrockTexture(path: string): string | null {
   return match ? match[1] : null;
 }
 
+export function isBedrockManifestPath(path: string): boolean {
+  return /(?:^|\/)manifest\.json$/i.test(path);
+}
+
+export function parseBedrockMinEngineVersion(text: string): [number, number, number] | undefined {
+  try {
+    const parsed = JSON.parse(text.replace(/^\uFEFF/, '')) as {
+      header?: { min_engine_version?: unknown };
+    };
+    const raw = parsed.header?.min_engine_version;
+    if (!Array.isArray(raw) || raw.length === 0) {
+      return undefined;
+    }
+    const numbers = raw.slice(0, 3).map(numericValue);
+    if (numbers.some((value) => value === undefined)) {
+      return undefined;
+    }
+    return [numbers[0] ?? 1, numbers[1] ?? 20, numbers[2] ?? 0];
+  } catch {
+    return undefined;
+  }
+}
+
 export function lookupPackFormat(version: string | undefined): number | undefined {
   if (!version) {
     return undefined;
@@ -247,6 +291,21 @@ export function parseJavaLang(text: string): Map<string, string> {
   try {
     parsed = JSON.parse(clean);
   } catch {
+    for (const line of clean.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) {
+        continue;
+      }
+      const separator = trimmed.indexOf('=');
+      if (separator <= 0) {
+        continue;
+      }
+      const key = trimmed.slice(0, separator).trim();
+      const value = trimmed.slice(separator + 1).replace(/\\n/g, ' ').trim();
+      if (key) {
+        result.set(key, value);
+      }
+    }
     return result;
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -393,14 +452,47 @@ export function findTranslation(
     if (!lang) {
       return undefined;
     }
+    const fallbackKeys: string[] = [];
     for (const name of variants) {
-      const exact = lang.get(`block.${ns}.${name}`);
+      const lowerName = name.toLowerCase();
+      const keys = [
+        `block.${ns}.${name}`,
+        `block.${ns}.${lowerName}`,
+        `tile.${ns}.${name}`,
+        `tile.${ns}.${lowerName}`,
+        `tile.${name}.${name}`,
+        `tile.${lowerName}.${lowerName}`,
+        `tile.${name}.name`,
+        `tile.${lowerName}.name`,
+        `tile.${name}.default.name`,
+        `tile.${lowerName}.default.name`,
+      ];
+      const wood = lowerName.match(/^(?:planks|log|leaves|sapling)_(.+)$/);
+      if (wood) {
+        const kind = lowerName.startsWith('planks')
+          ? 'wood'
+          : lowerName.startsWith('log')
+            ? 'log'
+            : lowerName.startsWith('leaves')
+              ? 'leaves'
+              : 'sapling';
+        keys.push(`tile.${kind}.${wood[1]}.name`, `tile.${kind}.${wood[1]}`);
+        fallbackKeys.push(`tile.${kind}.name`, `tile.${kind}`);
+      }
+      if (lowerName.startsWith('crafting_table')) {
+        keys.push('tile.workbench.name', 'tile.workbench');
+      }
+      for (const key of keys) {
+        const exact = lang.get(key);
+        if (exact) {
+          return exact;
+        }
+      }
+    }
+    for (const key of fallbackKeys) {
+      const exact = lang.get(key);
       if (exact) {
         return exact;
-      }
-      const lower = lang.get(`block.${ns}.${name.toLowerCase()}`);
-      if (lower) {
-        return lower;
       }
     }
     return undefined;

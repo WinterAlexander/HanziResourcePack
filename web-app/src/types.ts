@@ -26,6 +26,7 @@ export interface EditionAnalysis {
   namespaces: string[];
   versionId?: string;
   packFormat?: number;
+  minEngineVersion?: [number, number, number];
   warnings: string[];
 }
 
@@ -70,8 +71,6 @@ export interface Settings {
   textureSize: number;
   maxFontSize: number;
   textOpacity: number;
-  javaPackFormat: number;
-  bedrockMinEngine: string;
 }
 
 export interface GeneratedPack {

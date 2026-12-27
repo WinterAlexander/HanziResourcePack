@@ -128,7 +128,7 @@
             </div>
 
             <input id="folder-input" type="file" webkitdirectory multiple hidden />
-            <input id="files-input" type="file" hidden accept=".jar,.zip,.mcpack,.mcaddon" />
+            <input id="files-input" type="file" hidden accept=".jar,.zip" />
 
             <p id="scan-status" class="status-line" aria-live="polite"></p>
           </section>
@@ -213,22 +213,6 @@
               <label for="text-opacity">Text opacity <output id="opacity-output" for="text-opacity">100%</output></label>
               <input id="text-opacity" type="range" min="0" max="100" step="5" value="100" />
             </div>
-
-            <details class="advanced">
-              <summary>Version options</summary>
-              <div class="field-grid">
-                <div class="field">
-                  <label for="java-pack-format">Java pack format</label>
-                  <input id="java-pack-format" type="number" min="1" step="any" value="42" />
-                  <small id="pack-format-hint" class="field-hint">Auto-detected from your installation.</small>
-                </div>
-                <div class="field">
-                  <label for="bedrock-min-engine">Bedrock min engine</label>
-                  <input id="bedrock-min-engine" type="text" value="1.20.0" spellcheck="false" />
-                  <small class="field-hint">Example: 1.20.0</small>
-                </div>
-              </div>
-            </details>
           </section>
 
           <section class="panel output-panel is-locked" id="output-panel" aria-labelledby="output-title" inert aria-disabled="true">
