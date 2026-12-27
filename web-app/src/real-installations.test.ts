@@ -213,16 +213,24 @@ describe.skipIf(!hasRealPrism)('real Prism Launcher installation', () => {
       expect(blocks.get('stone_pillar_end')?.hanzi).toBe('粗石柱');
       expect(blocks.get('wood/planks_canopy_0')?.hanzi).toBe('苍穹木板');
       expect(blocks.get('cracked_castle_brick_stairs')?.textPadding).toBeGreaterThan(0);
-      expect(blocks.get('glass_pane_top')?.textPadding).toBeGreaterThan(0);
-      expect(blocks.get('candelabra')?.textPadding).toBeUndefined();
+      expect(blocks.get('glass')?.textPadding).toBeUndefined();
+      expect(blocks.has('glass_pane_top')).toBe(false);
+      expect(blocks.get('hanzi_overrides/canopy_banister')?.hanzi).toBe('苍穹木栏杆');
+      expect(blocks.get('hanzi_overrides/wrought_iron_fence')?.hanzi).toBe('锻铁栅栏');
+      expect(blocks.get('hanzi_overrides/white_candle')?.hanzi).toBe('白色蜡烛');
       expect(
-        result.editions.java?.modelOverrides?.some(
+        result.editions.java?.blockstateOverrides?.some(
           (override) =>
             override.namespace === 'twilightforest' &&
-            override.relativePath === 'block/candelabra',
+            override.id === 'candelabra',
         ),
       ).toBe(true);
-      expect(blocks.has('wrought_iron')).toBe(false);
+      expect(
+        result.editions.java?.blockstateOverrides?.some(
+          (override) =>
+            override.namespace === 'minecraft' && override.id === 'white_candle',
+        ),
+      ).toBe(true);
     },
     120000,
   );

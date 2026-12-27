@@ -35,6 +35,13 @@ export interface JavaModelOverride {
   renderType?: string;
 }
 
+export interface JavaBlockstateOverride {
+  namespace: string;
+  id: string;
+  modelNamespace: string;
+  modelRelativePath: string;
+}
+
 export interface EditionAnalysis {
   edition: Edition;
   blocks: BlockEntry[];
@@ -45,6 +52,7 @@ export interface EditionAnalysis {
   minEngineVersion?: [number, number, number];
   warnings: string[];
   modelOverrides?: JavaModelOverride[];
+  blockstateOverrides?: JavaBlockstateOverride[];
 }
 
 export interface JavaVersionInfo {

@@ -176,6 +176,21 @@ export async function generatePack(
         { level: 6 },
       ];
     }
+    for (const override of editionData.blockstateOverrides ?? []) {
+      const blockstate = {
+        multipart: [
+          {
+            apply: {
+              model: `${override.modelNamespace}:${override.modelRelativePath}`,
+            },
+          },
+        ],
+      };
+      files[`assets/${override.namespace}/blockstates/${override.id}.json`] = [
+        strToU8(`${JSON.stringify(blockstate, null, 2)}\n`),
+        { level: 6 },
+      ];
+    }
   }
 
   const warnings: string[] = [];
