@@ -10,6 +10,7 @@ import {
   BLOCK_SUFFIXES,
   SCRIPT_LANGS,
   SCRIPT_MARKS,
+  shouldIncludeBlockForScript,
   textForScript,
 } from './language';
 import {
@@ -895,7 +896,10 @@ function pickPreviewBlocks(): BlockEntry[] {
   if (!primary) {
     return [];
   }
-  const blocks = analysis.editions[primary]?.blocks ?? [];
+  const script = selectedScript();
+  const blocks = (analysis.editions[primary]?.blocks ?? []).filter((block) =>
+    shouldIncludeBlockForScript(block, script),
+  );
   const picked: BlockEntry[] = [];
   const used = new Set<string>();
   for (const name of PREVIEW_NAMES[primary]) {

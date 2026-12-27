@@ -4,7 +4,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { analyzeSources } from './analyze';
 import { generatePack } from './generate';
 import { toJapaneseFurigana, toJapaneseRomaji, parseFuriganaHtml } from './japanese';
-import { stripBlockSuffix, textForScript } from './language';
+import {
+  hasChineseCharacters,
+  hasJapaneseCharacters,
+  stripBlockSuffix,
+  textForScript,
+} from './language';
 import { resolvePronunciation } from './pronunciation';
 import { renderBlockCanvas } from './render';
 import type { AnalysisResult, Settings, SourceFile } from './types';
@@ -209,6 +214,82 @@ describe('Japanese translations', () => {
     expect(overlays.get('java:override:testmod:candelabra')?.hanziJapanese).toBe(
       '燭台',
     );
+  });
+
+  it('excludes Japanese blocks whose translations have no Japanese characters', async () => {
+    const globalWithCanvas = globalThis as unknown as { OffscreenCanvas?: unknown };
+    const previous = globalWithCanvas.OffscreenCanvas;
+    globalWithCanvas.OffscreenCanvas = CapturingOffscreenCanvas;
+    try {
+      const assets: Record<string, string | Uint8Array> = {
+        'assets/minecraft/textures/block/stone.png': TEXTURE,
+        'assets/minecraft/textures/block/tnt.png': TEXTURE,
+        'assets/minecraft/lang/ja_jp.json': JSON.stringify({
+          'block.minecraft.stone': '石',
+          'block.minecraft.tnt': 'TNT',
+        }),
+      };
+      const sources = [
+        fileSource('.minecraft/versions/1.21.1/1.21.1.jar', makeZip(assets)),
+        fileSource(
+          '.minecraft/versions/1.21.1/1.21.1.json',
+          JSON.stringify({ id: '1.21.1', pack_version: { resource: 34 } }),
+        ),
+      ];
+      expect(hasJapaneseCharacters('TNT')).toBe(false);
+      expect(hasJapaneseCharacters('石')).toBe(true);
+      const analysis = await analyze(sources);
+      const generated = await generatePack(analysis, 'java', SETTINGS);
+      const archive = unzipSync(new Uint8Array(await generated.blob.arrayBuffer()));
+      expect(archive['assets/minecraft/textures/block/stone.png']).toBeDefined();
+      expect(archive['assets/minecraft/textures/block/tnt.png']).toBeUndefined();
+      expect(generated.blockCount).toBe(1);
+    } finally {
+      globalWithCanvas.OffscreenCanvas = previous;
+    }
+  });
+
+  it('excludes Chinese blocks whose translations have no Chinese characters', async () => {
+    const globalWithCanvas = globalThis as unknown as { OffscreenCanvas?: unknown };
+    const previous = globalWithCanvas.OffscreenCanvas;
+    globalWithCanvas.OffscreenCanvas = CapturingOffscreenCanvas;
+    try {
+      const assets: Record<string, string | Uint8Array> = {
+        'assets/minecraft/textures/block/stone.png': TEXTURE,
+        'assets/minecraft/textures/block/tnt.png': TEXTURE,
+        'assets/minecraft/lang/zh_cn.json': JSON.stringify({
+          'block.minecraft.stone': '石头',
+          'block.minecraft.tnt': 'TNT',
+        }),
+        'assets/minecraft/lang/zh_tw.json': JSON.stringify({
+          'block.minecraft.stone': '石頭',
+          'block.minecraft.tnt': 'TNT',
+        }),
+      };
+      const sources = [
+        fileSource('.minecraft/versions/1.21.1/1.21.1.jar', makeZip(assets)),
+        fileSource(
+          '.minecraft/versions/1.21.1/1.21.1.json',
+          JSON.stringify({ id: '1.21.1', pack_version: { resource: 34 } }),
+        ),
+      ];
+      expect(hasChineseCharacters('TNT')).toBe(false);
+      expect(hasChineseCharacters('石头')).toBe(true);
+      const analysis = await analyze(sources);
+      for (const script of ['simplified', 'traditional'] as const) {
+        const generated = await generatePack(analysis, 'java', {
+          ...SETTINGS,
+          script,
+          pronunciation: 'pinyin',
+        });
+        const archive = unzipSync(new Uint8Array(await generated.blob.arrayBuffer()));
+        expect(archive['assets/minecraft/textures/block/stone.png']).toBeDefined();
+        expect(archive['assets/minecraft/textures/block/tnt.png']).toBeUndefined();
+        expect(generated.blockCount).toBe(1);
+      }
+    } finally {
+      globalWithCanvas.OffscreenCanvas = previous;
+    }
   });
 
   it('preserves animated texture mcmeta files in generated packs', async () => {

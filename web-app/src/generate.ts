@@ -12,6 +12,7 @@ import {
 import {
   resolvePackName,
   SCRIPT_DESCRIPTION_LABELS,
+  shouldIncludeBlockForScript,
   textForScript,
 } from './language';
 import {
@@ -115,10 +116,16 @@ export async function generatePack(
     throw new Error('No matching blocks are available for this edition.');
   }
 
-  const blocks =
+  const sourceBlocks =
     settings.transformBlocks && editionData.overlayBlocks
       ? [...editionData.blocks, ...editionData.overlayBlocks]
       : editionData.blocks;
+  const blocks = sourceBlocks.filter((block) =>
+    shouldIncludeBlockForScript(block, settings.script),
+  );
+  if (blocks.length === 0) {
+    throw new Error('No matching blocks are available for this edition.');
+  }
   const total = blocks.length;
   const texts = blocks.map((block) =>
     textForScript(block, settings.script, settings.stripBlockSuffix === true),

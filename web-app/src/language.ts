@@ -45,6 +45,27 @@ export function isScript(value: string): value is Script {
   return value === 'simplified' || value === 'traditional' || value === 'japanese';
 }
 
+const HAN_CHARACTER = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+const JAPANESE_CHARACTER =
+  /[\u3005\u3006\u303b\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9d]/;
+
+export function hasChineseCharacters(text: string): boolean {
+  return HAN_CHARACTER.test(text);
+}
+
+export function hasJapaneseCharacters(text: string): boolean {
+  return JAPANESE_CHARACTER.test(text);
+}
+
+export function shouldIncludeBlockForScript(block: BlockEntry, script: Script): boolean {
+  if (script === 'japanese') {
+    const text = block.hanziJapanese || block.hanziTraditional || block.hanzi;
+    return hasJapaneseCharacters(text);
+  }
+  const text = script === 'traditional' ? block.hanziTraditional : block.hanzi;
+  return hasChineseCharacters(text);
+}
+
 export const BLOCK_SUFFIXES: Record<Script, string> = {
   simplified: '方块',
   traditional: '方塊',
