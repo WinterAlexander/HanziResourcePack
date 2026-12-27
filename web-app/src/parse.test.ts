@@ -7,6 +7,7 @@ import {
   matchJavaBlockstate,
   matchJavaModel,
   parseBedrockLang,
+  parseJavaBlockstate,
   parseJavaBlockstateModels,
   parseJavaModel,
   parseModelTexturePath,
@@ -135,6 +136,20 @@ describe('Java block model paths', () => {
       { namespace: 'twilightforest', path: 'block/b' },
     ]);
     expect(parseJavaBlockstateModels('not json')).toEqual([]);
+    expect(
+      parseJavaBlockstate(
+        JSON.stringify({
+          multipart: [{ apply: { model: 'twilightforest:block/a' } }],
+        }),
+      ).multipart,
+    ).toBe(true);
+    expect(
+      parseJavaBlockstate(
+        JSON.stringify({
+          variants: { '': { model: 'twilightforest:block/a' } },
+        }),
+      ).multipart,
+    ).toBe(false);
   });
 
   it('parses models and resolves model texture paths', () => {
@@ -155,6 +170,33 @@ describe('Java block model paths', () => {
         end: 'twilightforest:block/stone_pillar_end',
         side: '#side',
       },
+    });
+    expect(
+      parseJavaModel(
+        JSON.stringify({
+          loader: 'twilightforest:connected_texture_block',
+          render_type: 'minecraft:cutout',
+          elements: [
+            {
+              from: [0, 0, 0],
+              to: [16, 8, 16],
+              faces: { north: {}, south: {}, east: {}, west: {}, up: {}, down: {} },
+            },
+          ],
+          textures: { all: 'twilightforest:block/example' },
+        }),
+      ),
+    ).toEqual({
+      loader: 'twilightforest:connected_texture_block',
+      renderType: 'minecraft:cutout',
+      textures: { all: 'twilightforest:block/example' },
+      elements: [
+        {
+          from: [0, 0, 0],
+          to: [16, 8, 16],
+          faces: ['north', 'south', 'east', 'west', 'up', 'down'],
+        },
+      ],
     });
     expect(parseJavaModel('not json')).toBeNull();
     expect(parseModelTexturePath('twilightforest:block/wood/planks_canopy_0')).toEqual({

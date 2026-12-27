@@ -212,6 +212,16 @@ describe.skipIf(!hasRealPrism)('real Prism Launcher installation', () => {
       expect(blocks.get('stone_pillar_side')?.hanzi).toBe('粗石柱');
       expect(blocks.get('stone_pillar_end')?.hanzi).toBe('粗石柱');
       expect(blocks.get('wood/planks_canopy_0')?.hanzi).toBe('苍穹木板');
+      expect(blocks.get('cracked_castle_brick_stairs')?.textPadding).toBeGreaterThan(0);
+      expect(blocks.get('candelabra')?.textPadding).toBeUndefined();
+      expect(
+        result.editions.java?.modelOverrides?.some(
+          (override) =>
+            override.namespace === 'twilightforest' &&
+            override.relativePath === 'block/candelabra',
+        ),
+      ).toBe(true);
+      expect(blocks.has('wrought_iron')).toBe(false);
     },
     120000,
   );

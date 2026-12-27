@@ -24,6 +24,15 @@ export interface BlockEntry {
   hanziTraditional: string;
   textureBytes: Uint8Array;
   tintMask?: TextureTintMask;
+  textPadding?: number;
+}
+
+export interface JavaModelOverride {
+  namespace: string;
+  relativePath: string;
+  textureNamespace: string;
+  textureRelativePath: string;
+  renderType?: string;
 }
 
 export interface EditionAnalysis {
@@ -35,6 +44,7 @@ export interface EditionAnalysis {
   packFormat?: number;
   minEngineVersion?: [number, number, number];
   warnings: string[];
+  modelOverrides?: JavaModelOverride[];
 }
 
 export interface JavaVersionInfo {

@@ -295,9 +295,23 @@ export interface ResourceLocation {
   path: string;
 }
 
+export interface JavaModelElement {
+  from: [number, number, number];
+  to: [number, number, number];
+  faces: string[];
+}
+
 export interface JavaModelDefinition {
   parent?: ResourceLocation;
   textures: Record<string, string>;
+  elements?: JavaModelElement[];
+  loader?: string;
+  renderType?: string;
+}
+
+export interface JavaBlockstateDefinition {
+  models: ResourceLocation[];
+  multipart: boolean;
 }
 
 export function parseResourceLocation(value: string): ResourceLocation | null {
@@ -317,15 +331,15 @@ export function parseResourceLocation(value: string): ResourceLocation | null {
   return { namespace, path };
 }
 
-export function parseJavaBlockstateModels(text: string): ResourceLocation[] {
+export function parseJavaBlockstate(text: string): JavaBlockstateDefinition {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch {
-    return [];
+    return { models: [], multipart: false };
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return [];
+    return { models: [], multipart: false };
   }
   const models: ResourceLocation[] = [];
   const seen = new Set<string>();
@@ -365,14 +379,55 @@ export function parseJavaBlockstateModels(text: string): ResourceLocation[] {
       addVariant(variant);
     }
   }
-  if (Array.isArray(record.multipart)) {
-    for (const part of record.multipart) {
+  const multipart = Array.isArray(record.multipart);
+  if (multipart) {
+    for (const part of record.multipart as unknown[]) {
       if (part && typeof part === 'object') {
         addVariant((part as { apply?: unknown }).apply);
       }
     }
   }
-  return models;
+  return { models, multipart };
+}
+
+export function parseJavaBlockstateModels(text: string): ResourceLocation[] {
+  return parseJavaBlockstate(text).models;
+}
+
+function parseElements(value: unknown): JavaModelElement[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const elements: JavaModelElement[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      continue;
+    }
+    const record = item as { from?: unknown; to?: unknown; faces?: unknown };
+    if (!Array.isArray(record.from) || !Array.isArray(record.to)) {
+      continue;
+    }
+    const from = record.from.slice(0, 3).map(numericValue);
+    const to = record.to.slice(0, 3).map(numericValue);
+    if (
+      from.length < 3 ||
+      to.length < 3 ||
+      from.some((entry) => entry === undefined) ||
+      to.some((entry) => entry === undefined)
+    ) {
+      continue;
+    }
+    const faces =
+      record.faces && typeof record.faces === 'object' && !Array.isArray(record.faces)
+        ? Object.keys(record.faces as Record<string, unknown>)
+        : [];
+    elements.push({
+      from: [from[0] ?? 0, from[1] ?? 0, from[2] ?? 0],
+      to: [to[0] ?? 0, to[1] ?? 0, to[2] ?? 0],
+      faces,
+    });
+  }
+  return elements;
 }
 
 export function parseJavaModel(text: string): JavaModelDefinition | null {
@@ -385,13 +440,29 @@ export function parseJavaModel(text: string): JavaModelDefinition | null {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return null;
   }
-  const record = parsed as { parent?: unknown; textures?: unknown };
+  const record = parsed as {
+    parent?: unknown;
+    textures?: unknown;
+    elements?: unknown;
+    loader?: unknown;
+    render_type?: unknown;
+  };
   const model: JavaModelDefinition = { textures: {} };
   if (typeof record.parent === 'string') {
     const parent = parseResourceLocation(record.parent);
     if (parent) {
       model.parent = parent;
     }
+  }
+  if (typeof record.loader === 'string') {
+    model.loader = record.loader;
+  }
+  if (typeof record.render_type === 'string') {
+    model.renderType = record.render_type;
+  }
+  const elements = parseElements(record.elements);
+  if (elements !== undefined) {
+    model.elements = elements;
   }
   if (
     record.textures &&

@@ -162,6 +162,22 @@ export async function generatePack(
     files['manifest.json'] = [strToU8(`${JSON.stringify(manifest, null, 2)}\n`), { level: 6 }];
   }
 
+  if (edition === 'java' && (editionData.packFormat ?? 0) >= 4) {
+    for (const override of editionData.modelOverrides ?? []) {
+      const model = {
+        parent: 'minecraft:block/template_torch',
+        ...(override.renderType ? { render_type: override.renderType } : {}),
+        textures: {
+          torch: `${override.textureNamespace}:block/${override.textureRelativePath}`,
+        },
+      };
+      files[`assets/${override.namespace}/models/${override.relativePath}.json`] = [
+        strToU8(`${JSON.stringify(model, null, 2)}\n`),
+        { level: 6 },
+      ];
+    }
+  }
+
   const warnings: string[] = [];
   let decodedFailures = 0;
 
@@ -181,7 +197,15 @@ export async function generatePack(
     }
 
     const outputSize = resolveTextureSize(block.textureBytes, settings.textureSize);
-    const canvas = renderBlockCanvas(text, pronunciation, background, settings, true, outputSize);
+    const canvas = renderBlockCanvas(
+      text,
+      pronunciation,
+      background,
+      settings,
+      true,
+      outputSize,
+      block.textPadding ?? 0,
+    );
     if (background) {
       disposeImage(background);
     }

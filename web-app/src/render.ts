@@ -181,6 +181,7 @@ export function renderBlockCanvas(
   settings: Settings,
   offscreen = true,
   outputSize?: number,
+  padding = 0,
 ): RenderCanvas {
   const size = Math.max(8, Math.round(outputSize ?? settings.textureSize));
   const canvas = createCanvas(size, offscreen);
@@ -205,11 +206,13 @@ export function renderBlockCanvas(
   context.textAlign = 'center';
   context.textBaseline = 'middle';
 
+  const paddingPixels = Math.round(size * Math.max(0, Math.min(0.25, padding)));
+  const innerSize = Math.max(4, size - paddingPixels * 2);
   const hasPronunciation = pinyin !== null && pinyin.length > 0;
   const hanziFontSize = fitHanziFont(
     context,
     hanzi,
-    size,
+    innerSize,
     hasPronunciation,
     settings.maxFontSize,
   );
@@ -217,14 +220,14 @@ export function renderBlockCanvas(
     const pinyinFontSize = fitPinyinFont(
       context,
       pinyin,
-      size,
+      innerSize,
       hanziFontSize,
       settings.maxFontSize,
     );
     context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
-    context.fillText(hanzi, size / 2, size * 0.75);
+    context.fillText(hanzi, size / 2, size / 2 + innerSize / 4);
     context.font = `400 ${pinyinFontSize}px ${FONT_STACK}`;
-    context.fillText(pinyin, size / 2, size * 0.25);
+    context.fillText(pinyin, size / 2, size / 2 - innerSize / 4);
   } else {
     context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
     context.fillText(hanzi, size / 2, size / 2);
