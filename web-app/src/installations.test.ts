@@ -236,8 +236,15 @@ function bedrockInstallation(
 async function analyze(
   sources: SourceFile[],
   preferredVersion?: string,
+  preferredBedrockVersion?: string,
 ): Promise<AnalysisResult> {
-  return analyzeSources(sources, () => {}, () => false, preferredVersion);
+  return analyzeSources(
+    sources,
+    () => {},
+    () => false,
+    preferredVersion,
+    preferredBedrockVersion,
+  );
 }
 
 function parseGeneratedZip(bytes: Uint8Array): Record<string, Uint8Array> {
@@ -337,6 +344,100 @@ describe('installation detection', () => {
     expect(result.editions.bedrock?.minEngineVersion).toEqual([1, 21, 0]);
     expect(result.editions.bedrock?.blocks.length).toBeGreaterThan(0);
     expect(result.editions.java).toBeUndefined();
+    expect(result.bedrockVersions).toEqual(['1.21.0']);
+    expect(result.bedrockVersionDetails).toHaveLength(1);
+    expect(result.activeBedrockVersionId).toBe(result.bedrockVersionDetails[0].id);
+  });
+
+  it('supports choosing between multiple installed Bedrock versions', async () => {
+    const stableRoot =
+      'XboxGames/Minecraft for Windows/Content/data/resource_packs';
+    const previewRoot =
+      'XboxGames/Minecraft Preview for Windows/Content/data/resource_packs';
+    const sources = [
+      fileSource(
+        'XboxGames/Minecraft for Windows/Content/data/behavior_packs/vanilla/manifest.json',
+        bedrockManifest([1, 30, 0]),
+      ),
+      fileSource(`${stableRoot}/vanilla/manifest.json`, bedrockManifest([1, 13, 0])),
+      fileSource(`${stableRoot}/vanilla_1.21.90/manifest.json`, bedrockManifest([1, 21, 90])),
+      fileSource(
+        `${stableRoot}/vanilla_1.21.90/textures/blocks/stone.png`,
+        png('stable-stone'),
+      ),
+      fileSource(
+        `${stableRoot}/vanilla_1.21.90/texts/zh_CN.lang`,
+        'tile.stone.name=旧版石头\n',
+      ),
+      fileSource(
+        `${previewRoot}/vanilla/manifest.json`,
+        bedrockManifest([1, 13, 0]),
+      ),
+      fileSource(
+        `${previewRoot}/vanilla_1.26.71/manifest.json`,
+        bedrockManifest([1, 26, 71]),
+      ),
+      fileSource(
+        `${previewRoot}/vanilla_1.26.71/textures/blocks/stone.png`,
+        png('preview-stone'),
+      ),
+      fileSource(
+        `${previewRoot}/vanilla_1.26.71/textures/blocks/dirt.png`,
+        png('preview-dirt'),
+      ),
+      fileSource(
+        `${previewRoot}/vanilla_1.26.71/texts/zh_CN.lang`,
+        'tile.stone.name=新版石头\ntile.dirt.name=泥土\n',
+      ),
+    ];
+
+    const latest = await analyze(sources);
+    expect(latest.bedrockVersionDetails.map((detail) => detail.version)).toEqual([
+      '1.26.71',
+      '1.21.90',
+    ]);
+    expect(latest.bedrockVersions).toEqual(['1.26.71', '1.21.90']);
+    expect(latest.editions.bedrock?.minEngineVersion).toEqual([1, 26, 71]);
+    expect(latest.activeBedrockVersionId).toBe(latest.bedrockVersionDetails[0].id);
+    const latestBlocks = new Map(
+      (latest.editions.bedrock?.blocks ?? []).map((block) => [block.relativePath, block]),
+    );
+    expect(latestBlocks.get('stone')?.hanzi).toBe('新版石头');
+    expect(Array.from(latestBlocks.get('stone')!.textureBytes)).toEqual(
+      Array.from(png('preview-stone')),
+    );
+    expect(latestBlocks.get('dirt')?.hanzi).toBe('泥土');
+
+    const stableId = latest.bedrockVersionDetails.find(
+      (detail) => detail.version === '1.21.90',
+    )!.id;
+    const stable = await analyze(sources, undefined, stableId);
+    expect(stable.editions.bedrock?.minEngineVersion).toEqual([1, 21, 90]);
+    expect(stable.activeBedrockVersionId).toBe(stableId);
+    expect(stable.bedrockVersionDetails.map((detail) => detail.version)).toEqual([
+      '1.26.71',
+      '1.21.90',
+    ]);
+    const stableBlocks = new Map(
+      (stable.editions.bedrock?.blocks ?? []).map((block) => [block.relativePath, block]),
+    );
+    expect(stableBlocks.get('stone')?.hanzi).toBe('旧版石头');
+    expect(Array.from(stableBlocks.get('stone')!.textureBytes)).toEqual(
+      Array.from(png('stable-stone')),
+    );
+    expect(stableBlocks.has('dirt')).toBe(false);
+  });
+
+  it('detects a Bedrock resource pack selected directly without a resource_packs parent', async () => {
+    const result = await analyze([
+      fileSource('vanilla/manifest.json', bedrockManifest([1, 21, 0])),
+      fileSource('vanilla/textures/blocks/stone.png', png('stone')),
+      fileSource('vanilla/texts/zh_CN.lang', 'tile.stone.name=石头\n'),
+    ]);
+    expect(result.editions.bedrock?.minEngineVersion).toEqual([1, 21, 0]);
+    expect(result.bedrockVersionDetails).toHaveLength(1);
+    expect(result.bedrockVersionDetails[0].version).toBe('1.21.0');
+    expect(result.editions.bedrock?.blocks[0]?.hanzi).toBe('石头');
   });
 
   it('reads Bedrock block textures from .brarchive files with version overlays', async () => {
@@ -379,6 +480,7 @@ describe('installation detection', () => {
     ]);
     const bedrock = result.editions.bedrock;
     expect(bedrock?.minEngineVersion).toEqual([1, 21, 100]);
+    expect(result.bedrockVersions).toEqual(['1.21.100']);
     expect(bedrock?.textureCount).toBe(3);
     const blocks = new Map((bedrock?.blocks ?? []).map((block) => [block.relativePath, block]));
     expect(blocks.get('stone')?.hanzi).toBe('石头');
@@ -390,6 +492,10 @@ describe('installation detection', () => {
 
   it('converts TGA textures from Bedrock block brarchives and skips PBR masks', async () => {
     const tga = makeTga(1, 1, 32, [[10, 20, 30, 40]]);
+    const tintMaskTga = makeTga(2, 1, 32, [
+      [10, 20, 30, 0],
+      [1, 2, 3, 255],
+    ]);
     const result = await analyze([
       fileSource('resource_packs/vanilla/manifest.json', bedrockManifest([1, 21, 0])),
       fileSource(
@@ -397,6 +503,8 @@ describe('installation detection', () => {
         makeBrarchive({
           'stone.png': png('stone'),
           'cactus_side.tga': tga,
+          'grass_side.tga': tintMaskTga,
+          'grass_side_snowed.tga': tintMaskTga,
           'stone_mers.tga': tga,
           'stone_normal.tga': tga,
         }),
@@ -404,16 +512,24 @@ describe('installation detection', () => {
       ),
       fileSource(
         'resource_packs/vanilla/texts/zh_CN.lang',
-        'tile.stone.name=石头\ntile.cactus.name=仙人掌\n',
+        'tile.stone.name=石头\ntile.cactus.name=仙人掌\ntile.grass.name=草方块\ntile.grass_side_snowed.name=雪草方块\n',
       ),
     ]);
     const bedrock = result.editions.bedrock;
-    expect(bedrock?.textureCount).toBe(2);
+    expect(bedrock?.textureCount).toBe(4);
     const blocks = new Map((bedrock?.blocks ?? []).map((block) => [block.relativePath, block]));
     expect(blocks.get('cactus_side')?.hanzi).toBe('仙人掌');
     expect(Array.from(blocks.get('cactus_side')!.textureBytes.subarray(0, 8))).toEqual(
       Array.from(PNG_SIGNATURE),
     );
+    const grassSide = blocks.get('grass_side');
+    expect(grassSide?.hanzi).toBe('草方块');
+    expect(grassSide?.tintMask).toEqual({
+      width: 2,
+      height: 1,
+      alpha: Uint8Array.from([0, 255]),
+    });
+    expect(blocks.get('grass_side_snowed')?.tintMask).toBeDefined();
     expect(blocks.has('stone_mers')).toBe(false);
     expect(blocks.has('stone_normal')).toBe(false);
   });

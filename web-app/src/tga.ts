@@ -1,4 +1,6 @@
-import { zlibSync } from 'fflate';
+import { unzlibSync, zlibSync } from 'fflate';
+
+import type { TextureTintMask } from './types';
 
 const PNG_SIGNATURE = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MAX_DIMENSION = 4096;
@@ -69,11 +71,9 @@ function encodeRgbaPng(width: number, height: number, pixels: Uint8Array): Uint8
   ]);
 }
 
-/**
- * Decodes an uncompressed or RLE true-color TGA texture (24 or 32 bit) and
- * re-encodes it as an RGBA PNG, which is what Bedrock resource packs expect.
- */
-export function decodeTgaToPng(bytes: Uint8Array): Uint8Array | null {
+function decodeTgaRgba(
+  bytes: Uint8Array,
+): { width: number; height: number; pixels: Uint8Array } | null {
   if (bytes.byteLength < 18) {
     return null;
   }
@@ -161,5 +161,168 @@ export function decodeTgaToPng(bytes: Uint8Array): Uint8Array | null {
     }
   }
 
+  return { width, height, pixels };
+}
+
+/**
+ * Decodes an uncompressed or RLE true-color TGA texture (24 or 32 bit) and
+ * re-encodes it as an RGBA PNG, which is what Bedrock resource packs expect.
+ */
+export function decodeTgaToPng(bytes: Uint8Array): Uint8Array | null {
+  const decoded = decodeTgaRgba(bytes);
+  return decoded ? encodeRgbaPng(decoded.width, decoded.height, decoded.pixels) : null;
+}
+
+/**
+ * Decodes a Bedrock tint-mask TGA (such as grass_side) into an opaque PNG for
+ * rendering/preview plus the original alpha channel as a tint mask. Bedrock
+ * uses alpha 255 to mark biome-tinted pixels and alpha 0 for untinted pixels,
+ * which is not transparency for those textures.
+ */
+export function decodeTgaToPngWithTintMask(
+  bytes: Uint8Array,
+): { png: Uint8Array; tintMask: TextureTintMask } | null {
+  const decoded = decodeTgaRgba(bytes);
+  if (!decoded) {
+    return null;
+  }
+  const { width, height, pixels } = decoded;
+  const flattened = new Uint8Array(pixels.length);
+  const alpha = new Uint8Array(width * height);
+  for (let pixel = 0; pixel < width * height; pixel++) {
+    const offset = pixel * 4;
+    flattened[offset] = pixels[offset];
+    flattened[offset + 1] = pixels[offset + 1];
+    flattened[offset + 2] = pixels[offset + 2];
+    flattened[offset + 3] = 255;
+    alpha[pixel] = pixels[offset + 3];
+  }
+  return {
+    png: encodeRgbaPng(width, height, flattened),
+    tintMask: { width, height, alpha },
+  };
+}
+
+function decodePngRgba(
+  bytes: Uint8Array,
+): { width: number; height: number; pixels: Uint8Array } | null {
+  if (bytes.byteLength < 8) {
+    return null;
+  }
+  for (let index = 0; index < PNG_SIGNATURE.length; index++) {
+    if (bytes[index] !== PNG_SIGNATURE[index]) {
+      return null;
+    }
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  let colorType = 0;
+  const idats: Uint8Array[] = [];
+  while (offset + 12 <= bytes.byteLength) {
+    const length = view.getUint32(offset, false);
+    const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
+    const dataStart = offset + 8;
+    const dataEnd = dataStart + length;
+    if (dataEnd + 4 > bytes.byteLength) {
+      return null;
+    }
+    if (type === 'IHDR') {
+      if (length < 13) {
+        return null;
+      }
+      width = view.getUint32(dataStart, false);
+      height = view.getUint32(dataStart + 4, false);
+      if (bytes[dataStart + 8] !== 8 || bytes[dataStart + 12] !== 0) {
+        return null;
+      }
+      colorType = bytes[dataStart + 9];
+      if (colorType !== 2 && colorType !== 6) {
+        return null;
+      }
+    } else if (type === 'IDAT') {
+      idats.push(bytes.subarray(dataStart, dataEnd));
+    } else if (type === 'IEND') {
+      break;
+    }
+    offset = dataEnd + 4;
+  }
+  if (width === 0 || height === 0 || idats.length === 0) {
+    return null;
+  }
+  let raw: Uint8Array;
+  try {
+    raw = unzlibSync(concatBytes(idats));
+  } catch {
+    return null;
+  }
+  const sourceBpp = colorType === 6 ? 4 : 3;
+  const stride = width * sourceBpp;
+  if (raw.byteLength < (stride + 1) * height) {
+    return null;
+  }
+  const source = new Uint8Array(stride * height);
+  const paeth = (a: number, b: number, c: number): number => {
+    const p = a + b - c;
+    const pa = Math.abs(p - a);
+    const pb = Math.abs(p - b);
+    const pc = Math.abs(p - c);
+    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+  };
+  for (let row = 0; row < height; row++) {
+    const sourceOffset = row * (stride + 1);
+    const filter = raw[sourceOffset];
+    const targetOffset = row * stride;
+    for (let column = 0; column < stride; column++) {
+      const left = column >= sourceBpp ? source[targetOffset + column - sourceBpp] : 0;
+      const up = row > 0 ? source[targetOffset - stride + column] : 0;
+      const upLeft =
+        row > 0 && column >= sourceBpp ? source[targetOffset - stride + column - sourceBpp] : 0;
+      let value = raw[sourceOffset + 1 + column];
+      if (filter === 1) {
+        value = (value + left) & 0xff;
+      } else if (filter === 2) {
+        value = (value + up) & 0xff;
+      } else if (filter === 3) {
+        value = (value + Math.floor((left + up) / 2)) & 0xff;
+      } else if (filter === 4) {
+        value = (value + paeth(left, up, upLeft)) & 0xff;
+      } else if (filter !== 0) {
+        return null;
+      }
+      source[targetOffset + column] = value;
+    }
+  }
+  const pixels = new Uint8Array(width * height * 4);
+  for (let pixel = 0; pixel < width * height; pixel++) {
+    const sourceOffset = pixel * sourceBpp;
+    const targetOffset = pixel * 4;
+    pixels[targetOffset] = source[sourceOffset];
+    pixels[targetOffset + 1] = source[sourceOffset + 1];
+    pixels[targetOffset + 2] = source[sourceOffset + 2];
+    pixels[targetOffset + 3] = sourceBpp === 4 ? source[sourceOffset + 3] : 255;
+  }
+  return { width, height, pixels };
+}
+
+/**
+ * Replaces the alpha channel of an RGBA PNG with a nearest-neighbour-scaled
+ * Bedrock tint mask. RGB channels are preserved, including for alpha-0 pixels
+ * where the game reads the untinted color.
+ */
+export function applyTintMaskToPng(png: Uint8Array, mask: TextureTintMask): Uint8Array | null {
+  const decoded = decodePngRgba(png);
+  if (!decoded) {
+    return null;
+  }
+  const { width, height, pixels } = decoded;
+  for (let y = 0; y < height; y++) {
+    const maskY = Math.min(mask.height - 1, Math.floor((y * mask.height) / height));
+    for (let x = 0; x < width; x++) {
+      const maskX = Math.min(mask.width - 1, Math.floor((x * mask.width) / width));
+      pixels[(y * width + x) * 4 + 3] = mask.alpha[maskY * mask.width + maskX];
+    }
+  }
   return encodeRgbaPng(width, height, pixels);
 }

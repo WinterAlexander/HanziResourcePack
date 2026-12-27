@@ -1,16 +1,18 @@
 import { parseBrarchiveDirectory, readBrarchiveEntry } from './brarchive';
-import { decodeTgaToPng } from './tga';
+import { decodeTgaToPng, decodeTgaToPngWithTintMask } from './tga';
 import { ZipArchive, type ZipEntry } from './zip';
 import * as parse from './parse';
 import type {
   AnalysisProgress,
   AnalysisResult,
+  BedrockVersionInfo,
   BlockEntry,
   ChineseScript,
   EditionAnalysis,
   JavaVersionInfo,
   ResourcePackTranslationInfo,
   SourceFile,
+  TextureTintMask,
   TranslationConflict,
   TranslationResolution,
 } from './types';
@@ -22,6 +24,7 @@ interface TextureRecord {
   relativePath: string;
   bytes: Uint8Array;
   priority: number;
+  tintMask?: TextureTintMask;
 }
 
 interface BedrockLangRecord {
@@ -36,6 +39,7 @@ interface Context {
   bedrockTextures: Map<string, TextureRecord>;
   bedrockLang: Map<string, BedrockLangRecord>;
   bedrockLangTw: Map<string, BedrockLangRecord>;
+  bedrockLangFiles: number;
   versionFormats: Map<string, number>;
   versionAssetIndexes: Map<string, string>;
   detectedVersions: Set<string>;
@@ -54,6 +58,19 @@ interface BaseCandidate {
   versionId: string;
   source: SourceFile;
 }
+
+interface BedrockVersionGroup {
+  id: string;
+  minEngineVersion?: [number, number, number];
+  minEnginePriority?: number;
+}
+
+interface BedrockVersionCandidate {
+  id: string;
+  version: [number, number, number];
+}
+
+const DEFAULT_BEDROCK_GROUP = '@root';
 
 interface ProcessOptions {
   baseVersionHint?: string;
@@ -304,7 +321,13 @@ function storeJavaTexture(ctx: Context, namespace: string, relativePath: string,
   }
 }
 
-function storeBedrockTexture(ctx: Context, relativePath: string, bytes: Uint8Array, priority: number): void {
+function storeBedrockTexture(
+  ctx: Context,
+  relativePath: string,
+  bytes: Uint8Array,
+  priority: number,
+  tintMask?: TextureTintMask,
+): void {
   const existing = ctx.bedrockTextures.get(relativePath);
   if (!existing || priority < existing.priority) {
     ctx.bedrockTextures.set(relativePath, {
@@ -312,6 +335,7 @@ function storeBedrockTexture(ctx: Context, relativePath: string, bytes: Uint8Arr
       relativePath,
       bytes,
       priority,
+      tintMask,
     });
   }
 }
@@ -327,6 +351,48 @@ function recordBedrockManifest(ctx: Context, text: string, priority: number): vo
   ) {
     ctx.bedrockMinEngineVersion = version;
     ctx.bedrockMinEnginePriority = priority;
+  }
+}
+
+function bedrockGroupKey(path: string): string {
+  const normalized = parse.normalizePath(path).toLowerCase();
+  if (normalized === 'resource_packs' || normalized.startsWith('resource_packs/')) {
+    return 'resource_packs';
+  }
+  const marker = '/resource_packs/';
+  const index = normalized.indexOf(marker);
+  if (index >= 0) {
+    return normalized.slice(0, index + '/resource_packs'.length);
+  }
+  return DEFAULT_BEDROCK_GROUP;
+}
+
+function isBedrockBehaviorPackPath(path: string): boolean {
+  return /(?:^|\/)behavior_packs(?:\/|$)/i.test(path);
+}
+
+function compareVersionTuplesDescending(
+  a: [number, number, number],
+  b: [number, number, number],
+): number {
+  return b[0] - a[0] || b[1] - a[1] || b[2] - a[2];
+}
+
+function recordBedrockGroupManifest(
+  group: BedrockVersionGroup,
+  text: string,
+  priority: number,
+): void {
+  const version = parse.parseBedrockMinEngineVersion(text);
+  if (!version) {
+    return;
+  }
+  if (
+    group.minEngineVersion === undefined ||
+    priority < (group.minEnginePriority ?? Infinity)
+  ) {
+    group.minEngineVersion = version;
+    group.minEnginePriority = priority;
   }
 }
 
@@ -384,11 +450,24 @@ function processBedrockBlocksBrarchiveBytes(
     if (!raw) {
       continue;
     }
-    const data = tga ? decodeTgaToPng(raw) : isPngBytes(raw) ? raw : null;
+    let data: Uint8Array | null;
+    let tintMask: TextureTintMask | undefined;
+    if (tga) {
+      const baseName = relativePath.slice(relativePath.lastIndexOf('/') + 1).toLowerCase();
+      if (baseName === 'grass_side' || baseName === 'grass_side_snowed') {
+        const decoded = decodeTgaToPngWithTintMask(raw);
+        data = decoded?.png ?? null;
+        tintMask = decoded?.tintMask;
+      } else {
+        data = decodeTgaToPng(raw);
+      }
+    } else {
+      data = isPngBytes(raw) ? raw : null;
+    }
     if (!data) {
       continue;
     }
-    storeBedrockTexture(ctx, relativePath, data, priority);
+    storeBedrockTexture(ctx, relativePath, data, priority, tintMask);
   }
   return true;
 }
@@ -604,6 +683,7 @@ async function processArchive(
         const priority = bedrockPriority(`${archivePath}/${entry.path}`, false);
         const parsed = parse.parseBedrockLang(decodeText(zip.read(entry)));
         mergeBedrockLang(bedrockLangFor(ctx, bedrockLangScript), parsed, priority);
+        ctx.bedrockLangFiles++;
         continue;
       }
       if (parse.isBedrockBlocksBrarchivePath(entry.path)) {
@@ -690,6 +770,7 @@ async function processLooseFile(
     const priority = bedrockPriority(path, source.fromFolder);
     const text = await source.file.text();
     mergeBedrockLang(bedrockLangFor(ctx, bedrockLangScript), parse.parseBedrockLang(text), priority);
+    ctx.bedrockLangFiles++;
   }
 }
 
@@ -775,6 +856,7 @@ function buildBlocks(
         hanzi: simplified ?? traditional ?? '',
         hanziTraditional: traditional ?? simplified ?? '',
         textureBytes: record.bytes,
+        tintMask: record.tintMask,
       });
     }
   }
@@ -821,9 +903,15 @@ function buildEditionAnalysis(
   }
 
   if (ctx.bedrockTextures.size > 0 && blocks.length === 0) {
-    warnings.push(
-      'Block textures were found, but none matched a Bedrock tile translation in zh_CN.lang or zh_TW.lang.',
-    );
+    if (ctx.bedrockLangFiles === 0) {
+      warnings.push(
+        'Block textures were found, but no zh_CN.lang or zh_TW.lang files were included. Make sure the selected folder contains vanilla/texts/zh_CN.lang.',
+      );
+    } else {
+      warnings.push(
+        `Block textures were found, but none matched a Bedrock tile translation in the ${ctx.bedrockLangFiles} loaded zh_CN.lang/zh_TW.lang file${ctx.bedrockLangFiles === 1 ? '' : 's'}.`,
+      );
+    }
   }
   return {
     edition: 'bedrock',
@@ -1030,6 +1118,7 @@ export async function analyzeSources(
   progress: ProgressFn,
   shouldCancel: () => boolean = () => false,
   preferredVersionOverride?: string,
+  preferredBedrockVersionOverride?: string,
 ): Promise<AnalysisResult> {
   const ctx: Context = {
     javaTextures: new Map(),
@@ -1038,6 +1127,7 @@ export async function analyzeSources(
     bedrockTextures: new Map(),
     bedrockLang: new Map(),
     bedrockLangTw: new Map(),
+    bedrockLangFiles: 0,
     versionFormats: new Map(),
     versionAssetIndexes: new Map(),
     detectedVersions: new Set(),
@@ -1130,7 +1220,9 @@ export async function analyzeSources(
       } else if (parse.isMmcPackPath(path)) {
         mmcPackSources.push(source);
       } else if (parse.isBedrockManifestPath(path)) {
-        bedrockManifestSources.push(source);
+        if (!isBedrockBehaviorPackPath(path)) {
+          bedrockManifestSources.push(source);
+        }
       } else if (parse.isBedrockBlocksBrarchivePath(path)) {
         bedrockBrarchiveSources.push(source);
       } else if (parse.isRelevantAssetPath(path)) {
@@ -1143,7 +1235,9 @@ export async function analyzeSources(
     } else if (parse.isMmcPackPath(path)) {
       mmcPackSources.push(source);
     } else if (parse.isBedrockManifestPath(path)) {
-      bedrockManifestSources.push(source);
+      if (!isBedrockBehaviorPackPath(path)) {
+        bedrockManifestSources.push(source);
+      }
     } else if (parse.isBedrockBlocksBrarchivePath(path)) {
       bedrockBrarchiveSources.push(source);
     } else if (parse.isRelevantAssetPath(path)) {
@@ -1151,14 +1245,21 @@ export async function analyzeSources(
     }
   }
 
+  const bedrockGroups = new Map<string, BedrockVersionGroup>();
   for (const source of bedrockManifestSources) {
     if (shouldCancel()) {
       throw abortError();
     }
     try {
       const path = parse.normalizePath(source.path || source.file.name);
-      recordBedrockManifest(
-        ctx,
+      const groupId = bedrockGroupKey(path);
+      let group = bedrockGroups.get(groupId);
+      if (!group) {
+        group = { id: groupId };
+        bedrockGroups.set(groupId, group);
+      }
+      recordBedrockGroupManifest(
+        group,
         await source.file.text(),
         bedrockPriority(path, source.fromFolder),
       );
@@ -1166,6 +1267,65 @@ export async function analyzeSources(
       ctx.warnings.push(`Could not read ${basename(source.path || source.file.name)}.`);
     }
   }
+
+  const bedrockDataGroups = new Set<string>();
+  const recordBedrockDataGroup = (path: string): void => {
+    if (
+      parse.isBedrockTexturePath(path) ||
+      parse.isBedrockLangPath(path) ||
+      parse.isBedrockBlocksBrarchivePath(path)
+    ) {
+      bedrockDataGroups.add(bedrockGroupKey(path));
+    }
+  };
+  for (const source of looseAssetSources) {
+    recordBedrockDataGroup(parse.normalizePath(source.path || source.file.name));
+  }
+  for (const source of bedrockBrarchiveSources) {
+    recordBedrockDataGroup(parse.normalizePath(source.path || source.file.name));
+  }
+  for (const source of archives) {
+    const path = parse.normalizePath(source.path || source.file.name);
+    if (bedrockGroupKey(path) !== DEFAULT_BEDROCK_GROUP) {
+      bedrockDataGroups.add(bedrockGroupKey(path));
+    }
+  }
+
+  const bedrockVersionCandidates: BedrockVersionCandidate[] = [];
+  for (const group of bedrockGroups.values()) {
+    if (group.minEngineVersion && bedrockDataGroups.has(group.id)) {
+      bedrockVersionCandidates.push({ id: group.id, version: group.minEngineVersion });
+    }
+  }
+  bedrockVersionCandidates.sort(
+    (a, b) =>
+      compareVersionTuplesDescending(a.version, b.version) || a.id.localeCompare(b.id),
+  );
+  const requestedBedrockGroup = preferredBedrockVersionOverride
+    ? bedrockVersionCandidates.find(
+        (candidate) => candidate.id === preferredBedrockVersionOverride,
+      )?.id
+    : undefined;
+  const activeBedrockGroupId = requestedBedrockGroup ?? bedrockVersionCandidates[0]?.id;
+  const activeBedrockGroup = activeBedrockGroupId
+    ? bedrockGroups.get(activeBedrockGroupId)
+    : undefined;
+  if (activeBedrockGroup) {
+    ctx.bedrockMinEngineVersion = activeBedrockGroup.minEngineVersion;
+    ctx.bedrockMinEnginePriority = activeBedrockGroup.minEnginePriority;
+  }
+  const belongsToActiveBedrockGroup = (path: string): boolean =>
+    activeBedrockGroupId === undefined || bedrockGroupKey(path) === activeBedrockGroupId;
+  const isBedrockAssetPath = (path: string): boolean =>
+    parse.isBedrockTexturePath(path) || parse.isBedrockLangPath(path);
+  const selectedLooseAssetSources = looseAssetSources.filter((source) => {
+    const path = parse.normalizePath(source.path || source.file.name);
+    return !isBedrockAssetPath(path) || belongsToActiveBedrockGroup(path);
+  });
+  const selectedBedrockBrarchiveSources = bedrockBrarchiveSources.filter((source) => {
+    const path = parse.normalizePath(source.path || source.file.name);
+    return belongsToActiveBedrockGroup(path);
+  });
 
   for (const source of versionJsonSources) {
     if (shouldCancel()) {
@@ -1314,7 +1474,14 @@ export async function analyzeSources(
     return false;
   };
   const selectedModJars = modJars.filter((source) => !belongsToInactiveInstance(source));
-  const selectedArchives = archives.filter((source) => !belongsToInactiveInstance(source));
+  const selectedArchives = archives.filter((source) => {
+    if (belongsToInactiveInstance(source)) {
+      return false;
+    }
+    const path = parse.normalizePath(source.path || source.file.name);
+    const group = bedrockGroupKey(path);
+    return group === DEFAULT_BEDROCK_GROUP || belongsToActiveBedrockGroup(path);
+  });
 
   const processFileArchive = async (source: SourceFile, options: ProcessOptions = {}): Promise<void> => {
     if (shouldCancel()) {
@@ -1388,13 +1555,13 @@ export async function analyzeSources(
     }
   }
 
-  looseAssetSources.sort((a, b) => {
+  selectedLooseAssetSources.sort((a, b) => {
     const pathA = parse.normalizePath(a.path || a.file.name);
     const pathB = parse.normalizePath(b.path || b.file.name);
     return bedrockPriority(pathA, a.fromFolder) - bedrockPriority(pathB, b.fromFolder);
   });
 
-  for (const source of looseAssetSources) {
+  for (const source of selectedLooseAssetSources) {
     try {
       await processLooseFile(source, ctx, progress, shouldCancel);
     } catch (error) {
@@ -1405,8 +1572,8 @@ export async function analyzeSources(
     }
   }
 
-  bedrockBrarchiveSources.sort(compareBedrockSources);
-  for (const source of bedrockBrarchiveSources) {
+  selectedBedrockBrarchiveSources.sort(compareBedrockSources);
+  for (const source of selectedBedrockBrarchiveSources) {
     const path = parse.normalizePath(source.path || source.file.name);
     try {
       progress({ message: `Reading ${basename(path)}` });
@@ -1458,7 +1625,7 @@ export async function analyzeSources(
       fallbackVersion
     );
   };
-  for (const source of looseAssetSources) {
+  for (const source of selectedLooseAssetSources) {
     const path = parse.normalizePath(source.path || source.file.name);
     const version = versionForPath(path);
     if (!version) {
@@ -1539,11 +1706,20 @@ export async function analyzeSources(
     editions.bedrock = buildEditionAnalysis('bedrock', ctx);
   }
 
+  const bedrockVersionDetails: BedrockVersionInfo[] = bedrockVersionCandidates.map(
+    ({ id, version }) => ({
+      id,
+      version: version.join('.'),
+    }),
+  );
   const result: AnalysisResult = {
     editions,
     warnings: ctx.warnings,
     javaVersions: javaVersionDetails.map((item) => item.version),
     javaVersionDetails,
+    bedrockVersions: bedrockVersionDetails.map((item) => item.version),
+    bedrockVersionDetails,
+    activeBedrockVersionId: activeBedrockGroupId,
     resourcePacks: resourcePacks.map<ResourcePackTranslationInfo>((record) => ({
       id: record.id,
       name: record.name,

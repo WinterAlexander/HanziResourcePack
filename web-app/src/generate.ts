@@ -9,6 +9,7 @@ import {
   renderBlockCanvas,
   resolveTextureSize,
 } from './render';
+import { applyTintMaskToPng } from './tga';
 import type { AnalysisResult, Edition, GeneratedPack, Settings } from './types';
 
 type GenerateProgress = (current: number, total: number, name: string) => void;
@@ -160,7 +161,10 @@ export async function generatePack(
     if (background) {
       disposeImage(background);
     }
-    const png = await canvasToPng(canvas);
+    let png = await canvasToPng(canvas);
+    if (edition === 'bedrock' && block.tintMask) {
+      png = applyTintMaskToPng(png, block.tintMask) ?? png;
+    }
     const outputPath =
       edition === 'java'
         ? `assets/${block.namespace}/textures/${javaTextureFolder}/${block.relativePath}.png`

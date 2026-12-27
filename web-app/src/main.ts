@@ -14,6 +14,7 @@ import {
 } from './render';
 import type {
   AnalysisResult,
+  BedrockVersionInfo,
   BlockEntry,
   Edition,
   EditionAnalysis,
@@ -77,17 +78,10 @@ const EDITION_LABELS: Record<Edition, string> = {
   bedrock: 'Bedrock Edition',
 };
 
-const PREVIEW_NAMES = [
-  'stone',
-  'oak_log',
-  'grass_block_top',
-  'grass_top',
-  'grass_block_side',
-  'grass_side',
-  'dirt',
-  'oak_log_top',
-  'oak_planks',
-];
+const PREVIEW_NAMES: Record<Edition, string[]> = {
+  java: ['stone', 'oak_log', 'grass_block_top', 'dirt', 'oak_planks'],
+  bedrock: ['stone', 'grass_top', 'log_oak', 'dirt', 'planks_oak'],
+};
 
 type OperatingSystem = 'windows' | 'macos' | 'linux';
 type PackType =
@@ -376,6 +370,8 @@ interface PreviewItem {
 let sourceFiles: SourceFile[] = [];
 let installationName = '';
 let installationVersions: JavaVersionInfo[] = [];
+let installationBedrockVersions: BedrockVersionInfo[] = [];
+let installationIsBedrockFolder = false;
 let installationHasBedrock = false;
 let analysis: AnalysisResult | null = null;
 let selectedResourcePacks = new Set<string>();
@@ -387,6 +383,7 @@ let section1Complete = false;
 const canvasBlocked = !canReadCanvasPixels();
 let previewItems: PreviewItem[] = [];
 let selectedJavaVersion: string | null = null;
+let selectedBedrockVersion: string | null = null;
 let previewToken = 0;
 let previewFrame = 0;
 const detectedOS = detectOperatingSystem();
@@ -492,21 +489,50 @@ function updateGenerateButton(): void {
           : 'Generate resource packs';
 }
 
+function selectedBedrockVersionInfo(): BedrockVersionInfo | undefined {
+  if (selectedBedrockVersion) {
+    const selected = installationBedrockVersions.find(
+      (detail) => detail.id === selectedBedrockVersion,
+    );
+    if (selected) {
+      return selected;
+    }
+  }
+  return installationBedrockVersions.length === 1 ? installationBedrockVersions[0] : undefined;
+}
+
 function renderInstallation(): void {
   const hasSelection = sourceFiles.length > 0;
   elements.pickerGuide.hidden = hasSelection;
   elements.dropzone.hidden = hasSelection;
   elements.installation.hidden = !hasSelection;
+  const hasVersionOptions =
+    installationVersions.length > 0 || installationBedrockVersions.length > 0;
+  const hasSelectedVersion =
+    installationVersions.length > 0
+      ? selectedJavaVersion !== null
+      : selectedBedrockVersion !== null;
   elements.installation.classList.toggle(
     'is-attention',
-    hasSelection && !analyzing && !selectedJavaVersion && installationVersions.length > 0,
+    hasSelection && !analyzing && hasVersionOptions && !hasSelectedVersion,
   );
   elements.installationVersions.replaceChildren();
   if (!hasSelection) {
     elements.installationName.textContent = '';
     return;
   }
-  elements.installationName.textContent = installationName || 'Selected files';
+  const isBedrock =
+    installationBedrockVersions.length > 0 ||
+    installationHasBedrock ||
+    installationIsBedrockFolder;
+  if (isBedrock) {
+    const selected = selectedBedrockVersionInfo();
+    elements.installationName.textContent = selected
+      ? `Minecraft ${selected.version}`
+      : 'Bedrock Edition';
+  } else {
+    elements.installationName.textContent = installationName || 'Selected files';
+  }
   if (installationVersions.length > 0) {
     for (const detail of installationVersions) {
       const selected = detail.version === selectedJavaVersion;
@@ -539,6 +565,36 @@ function renderInstallation(): void {
     }
     return;
   }
+  if (installationBedrockVersions.length > 0) {
+    for (const detail of installationBedrockVersions) {
+      const selected = detail.id === selectedBedrockVersion;
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.className = 'installation-version';
+      option.classList.toggle('is-selected', selected);
+      option.setAttribute('aria-pressed', String(selected));
+      option.disabled = analyzing || generating;
+      const head = document.createElement('span');
+      head.className = 'installation-version-head';
+      const version = document.createElement('strong');
+      version.textContent = `Minecraft ${detail.version}`;
+      head.append(version);
+      if (selected) {
+        const check = document.createElement('span');
+        check.className = 'installation-check';
+        check.setAttribute('aria-hidden', 'true');
+        check.textContent = '✓';
+        head.append(check);
+      }
+      const edition = document.createElement('span');
+      edition.className = 'namespaces';
+      edition.textContent = 'Bedrock Edition';
+      option.append(head, edition);
+      option.addEventListener('click', () => chooseBedrockVersion(detail.id));
+      elements.installationVersions.append(option);
+    }
+    return;
+  }
   if (analyzing) {
     const status = document.createElement('p');
     status.className = 'installation-empty';
@@ -562,22 +618,41 @@ function renderInstallation(): void {
 }
 
 function updateSection1Readiness(): boolean {
-  const versions = installationVersions.map((detail) => detail.version);
-  if (versions.length === 0) {
-    section1Complete = true;
-    return true;
-  }
-  if (versions.length === 1) {
-    if (!selectedJavaVersion || !versions.includes(selectedJavaVersion)) {
-      selectedJavaVersion = versions[0];
+  const javaVersions = installationVersions.map((detail) => detail.version);
+  if (javaVersions.length > 0) {
+    selectedBedrockVersion = null;
+    if (javaVersions.length === 1) {
+      if (!selectedJavaVersion || !javaVersions.includes(selectedJavaVersion)) {
+        selectedJavaVersion = javaVersions[0];
+      }
+      section1Complete = true;
+      return true;
+    }
+    if (!selectedJavaVersion || !javaVersions.includes(selectedJavaVersion)) {
+      selectedJavaVersion = null;
+      section1Complete = false;
+      return false;
     }
     section1Complete = true;
     return true;
   }
-  if (!selectedJavaVersion || !versions.includes(selectedJavaVersion)) {
+  const bedrockVersions = installationBedrockVersions.map((detail) => detail.id);
+  if (bedrockVersions.length > 0) {
     selectedJavaVersion = null;
-    section1Complete = false;
-    return false;
+    if (bedrockVersions.length === 1) {
+      if (!selectedBedrockVersion || !bedrockVersions.includes(selectedBedrockVersion)) {
+        selectedBedrockVersion = bedrockVersions[0];
+      }
+      section1Complete = true;
+      return true;
+    }
+    if (!selectedBedrockVersion || !bedrockVersions.includes(selectedBedrockVersion)) {
+      selectedBedrockVersion = null;
+      section1Complete = false;
+      return false;
+    }
+    section1Complete = true;
+    return true;
   }
   section1Complete = true;
   return true;
@@ -590,6 +665,20 @@ function chooseJavaVersion(version: string): void {
   selectedJavaVersion = version;
   renderInstallation();
   if (analysis && analysis.editions.java?.versionId === version) {
+    updateSection1Readiness();
+    void showReadyAnalysis(analysisToken);
+    return;
+  }
+  void runAnalysis();
+}
+
+function chooseBedrockVersion(id: string): void {
+  if (generating || analyzing) {
+    return;
+  }
+  selectedBedrockVersion = id;
+  renderInstallation();
+  if (analysis && analysis.editions.bedrock && analysis.activeBedrockVersionId === id) {
     updateSection1Readiness();
     void showReadyAnalysis(analysisToken);
     return;
@@ -718,7 +807,7 @@ function pickPreviewBlocks(): BlockEntry[] {
   const blocks = analysis.editions[primary]?.blocks ?? [];
   const picked: BlockEntry[] = [];
   const used = new Set<string>();
-  for (const name of PREVIEW_NAMES) {
+  for (const name of PREVIEW_NAMES[primary]) {
     const block = blocks.find((candidate) => candidate.baseName.toLowerCase() === name);
     if (block && !used.has(block.key)) {
       picked.push(block);
@@ -866,10 +955,11 @@ function showSelectionError(message: string): void {
 }
 
 function renderEditionCard(edition: Edition, info: EditionAnalysis): string {
-  const versionPill =
-    edition === 'java' && info.versionId
-      ? `<span class="pill">Minecraft ${escapeHtml(info.versionId)}</span>`
-      : '';
+  const versionLabel =
+    edition === 'java' ? info.versionId : info.minEngineVersion?.join('.');
+  const versionPill = versionLabel
+    ? `<span class="pill">Minecraft ${escapeHtml(versionLabel)}</span>`
+    : '';
   let namespaces = '';
   if (edition === 'java' && info.namespaces.length > 0) {
     const visible = info.namespaces.slice(0, 12);
@@ -981,12 +1071,15 @@ function clearSources(): void {
   sourceFiles = [];
   installationName = '';
   installationVersions = [];
+  installationBedrockVersions = [];
+  installationIsBedrockFolder = false;
   installationHasBedrock = false;
   selectedResourcePacks = new Set<string>();
   translationConflicts = [];
   analysisToken++;
   analysis = null;
   selectedJavaVersion = null;
+  selectedBedrockVersion = null;
   section1Complete = false;
   analyzing = false;
   elements.packTranslationsField.hidden = true;
@@ -1004,6 +1097,16 @@ function clearSources(): void {
   updateGenerateButton();
 }
 
+function looksLikeBedrockSources(sources: SourceFile[]): boolean {
+  return sources.some((source) => {
+    const path = (source.path || source.file.name).replace(/\\/g, '/');
+    return (
+      /(?:^|\/)resource_packs(?:\/|$)/i.test(path) ||
+      /(?:^|\/)__brarchive\/textures\/blocks/i.test(path)
+    );
+  });
+}
+
 function selectInstallation(sources: SourceFile[], label: string): void {
   if (sources.length === 0 || generating) {
     return;
@@ -1011,8 +1114,11 @@ function selectInstallation(sources: SourceFile[], label: string): void {
   sourceFiles = sources;
   installationName = label;
   installationVersions = [];
+  installationBedrockVersions = [];
+  installationIsBedrockFolder = looksLikeBedrockSources(sources);
   installationHasBedrock = false;
   selectedJavaVersion = null;
+  selectedBedrockVersion = null;
   selectedResourcePacks = new Set<string>();
   translationConflicts = [];
   renderInstallation();
@@ -1091,12 +1197,14 @@ async function runAnalysis(): Promise<void> {
       },
       () => token !== analysisToken,
       selectedJavaVersion ?? undefined,
+      selectedBedrockVersion ?? undefined,
     );
     if (token !== analysisToken) {
       return;
     }
     analysis = result;
     installationVersions = result.javaVersionDetails;
+    installationBedrockVersions = result.bedrockVersionDetails;
     installationHasBedrock = Boolean(result.editions.bedrock);
     const ready = updateSection1Readiness();
     analyzing = false;
