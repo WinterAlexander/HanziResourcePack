@@ -1170,6 +1170,15 @@ function classifyJavaModel(ctx: Context, location: ResourceLocation): JavaModelC
   return maxFaceArea >= PARTIAL_FACE_AREA_THRESHOLD ? 'partial' : 'thin';
 }
 
+function modelPathTokens(location: ResourceLocation): Set<string> {
+  return new Set(
+    location.path
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean),
+  );
+}
+
 function buildJavaAssetIndex(ctx: Context): JavaAssetIndex {
   if (ctx.javaAssetIndex) {
     return ctx.javaAssetIndex;
@@ -1177,9 +1186,13 @@ function buildJavaAssetIndex(ctx: Context): JavaAssetIndex {
   const associations = new Map<string, Map<string, JavaBlockReference>>();
   const textureUsages = new Map<string, JavaTextureUsage>();
   const modelUsages = new Map<string, JavaModelUsage>();
-  const modelClasses = new Map<string, JavaModelClass>();
+  const geometryClasses = new Map<string, JavaModelClass>();
   for (const blockstate of ctx.javaBlockstates.values()) {
     const blockKey = `${blockstate.namespace}:${blockstate.id}`;
+    const paneBlockstate = blockstate.id
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .includes('pane');
     for (const modelLocation of blockstate.models) {
       const modelKey = `${modelLocation.namespace}:${modelLocation.path}`;
       const modelTextures = resolveJavaModelTextures(ctx, modelLocation);
@@ -1198,11 +1211,14 @@ function buildJavaAssetIndex(ctx: Context): JavaAssetIndex {
       if (textureKeys.size === 0) {
         continue;
       }
-      let modelClass = modelClasses.get(modelKey);
-      if (!modelClass) {
-        modelClass = classifyJavaModel(ctx, modelLocation);
-        modelClasses.set(modelKey, modelClass);
+      let geometryClass = geometryClasses.get(modelKey);
+      if (!geometryClass) {
+        geometryClass = classifyJavaModel(ctx, modelLocation);
+        geometryClasses.set(modelKey, geometryClass);
       }
+      const paneModel = paneBlockstate || modelPathTokens(modelLocation).has('pane');
+      const modelClass =
+        paneModel && geometryClass === 'thin' ? 'partial' : geometryClass;
       let modelUsage = modelUsages.get(modelKey);
       if (!modelUsage) {
         modelUsage = {
@@ -1213,6 +1229,8 @@ function buildJavaAssetIndex(ctx: Context): JavaAssetIndex {
           renderType: resolveJavaModelRenderType(ctx, modelLocation),
         };
         modelUsages.set(modelKey, modelUsage);
+      } else if (modelUsage.modelClass === 'thin' && modelClass === 'partial') {
+        modelUsage.modelClass = 'partial';
       }
       if (blockstate.multipart) {
         modelUsage.multipart = true;
