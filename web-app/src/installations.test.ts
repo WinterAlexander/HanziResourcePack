@@ -774,17 +774,17 @@ describe('installation detection', () => {
           relativePath: 'block/hanzi_overlays/candelabra',
           textureNamespace: 'twilightforest',
           textureRelativePath: 'hanzi_overlays/candelabra',
-          template: 'cross',
+          template: 'plus',
         }),
         expect.objectContaining({
           namespace: 'twilightforest',
           relativePath: 'block/hanzi_overlays/canopy_banister',
-          template: 'cross',
+          template: 'plus',
         }),
         expect.objectContaining({
           namespace: 'twilightforest',
           relativePath: 'block/hanzi_overlays/wrought_iron_fence',
-          template: 'cross',
+          template: 'plus',
         }),
         expect.objectContaining({
           namespace: 'twilightforest',
@@ -961,6 +961,15 @@ describe('pack generation', () => {
     ]);
     const { archive: untransformed } = await generate(analysis, 'java');
     expect(
+      untransformed['assets/twilightforest/textures/block/stone_pillar_side.png'],
+    ).toBeDefined();
+    expect(
+      untransformed['assets/twilightforest/textures/block/stone_pillar_end.png'],
+    ).toBeDefined();
+    expect(
+      untransformed['assets/twilightforest/models/block/bold_stone_pillar.json'],
+    ).toBeUndefined();
+    expect(
       untransformed['assets/twilightforest/textures/block/hanzi_overlays/candelabra.png'],
     ).toBeUndefined();
     expect(
@@ -1022,14 +1031,18 @@ describe('pack generation', () => {
       archive['assets/twilightforest/models/block/hanzi_overlays/candelabra.json'],
     ) as {
       parent?: string;
+      ambientocclusion?: boolean;
       render_type?: string;
       textures?: Record<string, string>;
+      elements?: unknown[];
     };
-    expect(candelabraOverlay.parent).toBe('minecraft:block/cross');
+    expect(candelabraOverlay.parent).toBeUndefined();
+    expect(candelabraOverlay.ambientocclusion).toBe(false);
     expect(candelabraOverlay.render_type).toBe('minecraft:cutout');
-    expect(candelabraOverlay.textures?.cross).toBe(
+    expect(candelabraOverlay.textures?.plus).toBe(
       'twilightforest:block/hanzi_overlays/candelabra',
     );
+    expect(candelabraOverlay.elements).toHaveLength(2);
     const candelabraState = parseJson(
       archive['assets/twilightforest/blockstates/candelabra.json'],
     ) as { multipart?: Array<{ apply?: { model?: string } }> };
