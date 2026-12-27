@@ -82,8 +82,8 @@ const minecraftRoot = process.env.MINECRAFT_DIR ?? path.join(os.homedir(), '.min
 const hasRealMinecraft = existsSync(path.join(minecraftRoot, 'versions'));
 
 describe.skipIf(!hasRealMinecraft)('real Minecraft Launcher installation', () => {
-  const sources = loadInstallation(minecraftRoot);
-  const versions = realJavaVersions(minecraftRoot);
+  const sources = hasRealMinecraft ? loadInstallation(minecraftRoot) : [];
+  const versions = hasRealMinecraft ? realJavaVersions(minecraftRoot) : [];
 
   it(
     'detects every installed Java version from the real .minecraft folder',
@@ -185,7 +185,7 @@ const prismRoot =
 const hasRealPrism = existsSync(path.join(prismRoot, 'instances'));
 
 describe.skipIf(!hasRealPrism)('real Prism Launcher installation', () => {
-  const sources = loadInstallation(prismRoot);
+  const sources = hasRealPrism ? loadInstallation(prismRoot) : [];
 
   it(
     'detects the real 1.21.7 Prism instance',
