@@ -234,6 +234,11 @@ describe.skipIf(!hasRealBedrock)('real Minecraft Bedrock installation', () => {
       expect(bedrock?.textureCount).toBeGreaterThan(100);
       expect(bedrock?.blocks.length).toBeGreaterThan(100);
       expect(bedrock?.minEngineVersion).toHaveLength(3);
+      expect(result.bedrockVersionDetails).toHaveLength(1);
+      expect(result.bedrockVersionDetails[0].version).toBe(
+        bedrock?.minEngineVersion?.join('.'),
+      );
+      expect(result.activeBedrockVersionId).toBe(result.bedrockVersionDetails[0].id);
       expect(bedrock?.warnings).toEqual([]);
       expect(result.warnings).toEqual([]);
 

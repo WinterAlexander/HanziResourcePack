@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { unzlibSync } from 'fflate';
 
-import { decodeTgaToPng } from './tga';
+import { applyTintMaskToPng, decodeTgaToPng, decodeTgaToPngWithTintMask } from './tga';
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -205,6 +205,56 @@ describe('TGA to PNG conversion', () => {
     expect(Array.from(decoded.pixels)).toEqual([
       3, 2, 1, 4, 7, 6, 5, 8,
       30, 20, 10, 40, 30, 20, 10, 40,
+    ]);
+  });
+
+  it('splits tint-mask TGA alpha from opaque color pixels', () => {
+    const tga = makeUncompressedTga({
+      width: 2,
+      height: 1,
+      pixelDepth: 32,
+      pixels: [
+        [10, 20, 30, 0],
+        [1, 2, 3, 255],
+      ],
+    });
+    const decoded = decodeTgaToPngWithTintMask(tga);
+    expect(decoded).not.toBeNull();
+    const png = decodePng(decoded!.png);
+    expect(Array.from(png.pixels)).toEqual([
+      30, 20, 10, 255, 3, 2, 1, 255,
+    ]);
+    expect(decoded!.tintMask).toEqual({
+      width: 2,
+      height: 1,
+      alpha: Uint8Array.from([0, 255]),
+    });
+  });
+
+  it('applies a scaled tint mask while preserving rendered RGB pixels', () => {
+    const source = decodeTgaToPng(
+      makeUncompressedTga({
+        width: 2,
+        height: 2,
+        pixelDepth: 32,
+        pixels: [
+          [10, 20, 30, 255],
+          [1, 2, 3, 255],
+          [5, 6, 7, 255],
+          [9, 10, 11, 255],
+        ],
+      }),
+    )!;
+    const masked = applyTintMaskToPng(source, {
+      width: 2,
+      height: 2,
+      alpha: Uint8Array.from([0, 255, 128, 0]),
+    });
+    expect(masked).not.toBeNull();
+    const decoded = decodePng(masked!);
+    expect(Array.from(decoded.pixels)).toEqual([
+      7, 6, 5, 0, 11, 10, 9, 255,
+      30, 20, 10, 128, 3, 2, 1, 0,
     ]);
   });
 

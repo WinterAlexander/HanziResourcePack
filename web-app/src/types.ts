@@ -8,6 +8,12 @@ export interface SourceFile {
   fromFolder: boolean;
 }
 
+export interface TextureTintMask {
+  width: number;
+  height: number;
+  alpha: Uint8Array;
+}
+
 export interface BlockEntry {
   key: string;
   edition: Edition;
@@ -17,6 +23,7 @@ export interface BlockEntry {
   hanzi: string;
   hanziTraditional: string;
   textureBytes: Uint8Array;
+  tintMask?: TextureTintMask;
 }
 
 export interface EditionAnalysis {
@@ -33,6 +40,11 @@ export interface EditionAnalysis {
 export interface JavaVersionInfo {
   version: string;
   namespaces: string[];
+}
+
+export interface BedrockVersionInfo {
+  id: string;
+  version: string;
 }
 
 export interface ResourcePackTranslationInfo {
@@ -56,6 +68,9 @@ export interface AnalysisResult {
   warnings: string[];
   javaVersions: string[];
   javaVersionDetails: JavaVersionInfo[];
+  bedrockVersions: string[];
+  bedrockVersionDetails: BedrockVersionInfo[];
+  activeBedrockVersionId?: string;
   resourcePacks: ResourcePackTranslationInfo[];
 }
 
