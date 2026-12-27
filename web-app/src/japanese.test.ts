@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { analyzeSources } from './analyze';
 import { generatePack } from './generate';
 import { toJapaneseFurigana, toJapaneseRomaji, parseFuriganaHtml } from './japanese';
-import { stripJapaneseBlockSuffix, textForScript } from './language';
+import { stripBlockSuffix, textForScript } from './language';
 import { resolvePronunciation } from './pronunciation';
 import { renderBlockCanvas } from './render';
 import type { AnalysisResult, Settings, SourceFile } from './types';
@@ -192,12 +192,34 @@ describe('Japanese translations', () => {
   });
 });
 
-describe('Japanese block suffix option', () => {
-  it('strips only a trailing ブロック suffix', () => {
-    expect(stripJapaneseBlockSuffix('アメジストブロック')).toBe('アメジスト');
-    expect(stripJapaneseBlockSuffix('滑らかな石のハーフブロック')).toBe('滑らかな石のハーフ');
-    expect(stripJapaneseBlockSuffix('草')).toBe('草');
-    expect(stripJapaneseBlockSuffix('ブロック')).toBe('ブロック');
+describe('block suffix option', () => {
+  it('strips trailing suffixes for each script', () => {
+    expect(stripBlockSuffix('A test 方块', 'simplified')).toBe('A test');
+    expect(stripBlockSuffix('A test 方塊', 'traditional')).toBe('A test');
+    expect(stripBlockSuffix('アメジストブロック', 'japanese')).toBe('アメジスト');
+    expect(stripBlockSuffix('滑らかな石のハーフブロック', 'japanese')).toBe(
+      '滑らかな石のハーフ',
+    );
+    expect(stripBlockSuffix('草', 'japanese')).toBe('草');
+    expect(stripBlockSuffix('ブロック', 'japanese')).toBe('ブロック');
+  });
+
+  it('strips Chinese block suffix before rendering text and pronunciation', async () => {
+    const result = await analyze(javaInstallation());
+    const stone = result.editions.java?.blocks.find(
+      (block) => block.relativePath === 'stone',
+    );
+    expect(stone).toBeDefined();
+    const block = {
+      ...stone!,
+      hanzi: '石头方块',
+      hanziTraditional: '石頭方塊',
+      hanziJapanese: '石ブロック',
+    };
+    expect(textForScript(block, 'simplified', true)).toBe('石头');
+    expect(textForScript(block, 'traditional', true)).toBe('石頭');
+    expect(textForScript(block, 'simplified', false)).toBe('石头方块');
+    expect(await resolvePronunciation('石头', 'pinyin')).toBe('shí tou');
   });
 
   it('strips before selecting text for romaji and furigana', async () => {

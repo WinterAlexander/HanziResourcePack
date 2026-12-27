@@ -117,7 +117,7 @@ export async function generatePack(
   const blocks = editionData.blocks;
   const total = blocks.length;
   const texts = blocks.map((block) =>
-    textForScript(block, settings.script, settings.stripJapaneseBlockSuffix === true),
+    textForScript(block, settings.script, settings.stripBlockSuffix === true),
   );
   const pronunciationList: RenderPronunciation[] =
     settings.pronunciation === 'none'

@@ -7,6 +7,7 @@ import {
   CHINESE_PRONUNCIATION_OPTIONS,
   isScript,
   JAPANESE_PRONUNCIATION_OPTIONS,
+  BLOCK_SUFFIXES,
   SCRIPT_LANGS,
   SCRIPT_MARKS,
   textForScript,
@@ -72,7 +73,8 @@ const elements = {
   chineseScript: byId<HTMLSelectElement>('chinese-script'),
   pronunciation: byId<HTMLSelectElement>('pronunciation'),
   hardMode: byId<HTMLInputElement>('hard-mode'),
-  removeBlockSuffixRow: byId<HTMLLabelElement>('remove-block-suffix-row'),
+  removeBlockSuffixTitle: byId<HTMLElement>('remove-block-suffix-title'),
+  removeBlockSuffixHint: byId<HTMLElement>('remove-block-suffix-hint'),
   removeBlockSuffix: byId<HTMLInputElement>('remove-block-suffix'),
   textureSize: byId<HTMLInputElement>('texture-size'),
   maxFontSize: byId<HTMLInputElement>('max-font-size'),
@@ -469,7 +471,12 @@ function defaultPackNameForScript(script: Script): string {
 function updateScriptPresentation(script: Script): void {
   elements.heroTitleMark.textContent = SCRIPT_MARKS[script];
   elements.heroTitleMark.lang = SCRIPT_LANGS[script];
-  elements.removeBlockSuffixRow.hidden = script !== 'japanese';
+  const suffix = BLOCK_SUFFIXES[script];
+  elements.removeBlockSuffixTitle.textContent = `Remove ${suffix} suffix`;
+  elements.removeBlockSuffixHint.textContent =
+    script === 'japanese'
+      ? `Strip the ${suffix} suffix from Japanese block names before rendering their text, romaji, and furigana.`
+      : `Strip the ${suffix} suffix from Chinese block names before rendering their text and pronunciation.`;
 
   const group = script === 'japanese' ? 'japanese' : 'chinese';
   if (pronunciationGroup !== group) {
@@ -514,8 +521,7 @@ function getSettings(): Settings {
     script,
     pronunciation,
     keepTextures: !elements.hardMode.checked,
-    stripJapaneseBlockSuffix:
-      script === 'japanese' && elements.removeBlockSuffix.checked,
+    stripBlockSuffix: elements.removeBlockSuffix.checked,
     textureSize: Number.isFinite(size) ? clamp(Math.round(size), 16, 512) : 128,
     maxFontSize:
       Number.isFinite(maxFont) && maxFont > 0 ? clamp(Math.round(maxFont), 4, 2048) : 0,
@@ -930,7 +936,7 @@ async function renderPreviews(): Promise<void> {
         const text = textForScript(
           item.block,
           settings.script,
-          settings.stripJapaneseBlockSuffix === true,
+          settings.stripBlockSuffix === true,
         );
         const pronunciation = await resolvePronunciation(text, settings.pronunciation);
         return { item, text, pronunciation };

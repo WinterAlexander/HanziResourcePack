@@ -45,26 +45,43 @@ export function isScript(value: string): value is Script {
   return value === 'simplified' || value === 'traditional' || value === 'japanese';
 }
 
-export const JAPANESE_BLOCK_SUFFIX = 'ブロック';
+export const BLOCK_SUFFIXES: Record<Script, string> = {
+  simplified: '方块',
+  traditional: '方塊',
+  japanese: 'ブロック',
+};
+
+export function stripBlockSuffix(text: string, script: Script): string {
+  const suffixes = [
+    BLOCK_SUFFIXES[script],
+    ...Object.values(BLOCK_SUFFIXES).filter((suffix) => suffix !== BLOCK_SUFFIXES[script]),
+  ];
+  for (const suffix of suffixes) {
+    if (!text.endsWith(suffix)) {
+      continue;
+    }
+    const stripped = text.slice(0, -suffix.length).trim();
+    return stripped || text;
+  }
+  return text;
+}
 
 export function stripJapaneseBlockSuffix(text: string): string {
-  if (!text.endsWith(JAPANESE_BLOCK_SUFFIX)) {
-    return text;
-  }
-  const stripped = text.slice(0, -JAPANESE_BLOCK_SUFFIX.length).trim();
-  return stripped || text;
+  return stripBlockSuffix(text, 'japanese');
 }
 
 export function textForScript(
   block: BlockEntry,
   script: Script,
-  stripJapaneseSuffix = false,
+  stripSuffix = false,
 ): string {
+  let text: string;
   if (script === 'japanese') {
-    const text = block.hanziJapanese || block.hanziTraditional || block.hanzi;
-    return stripJapaneseSuffix ? stripJapaneseBlockSuffix(text) : text;
+    text = block.hanziJapanese || block.hanziTraditional || block.hanzi;
+  } else {
+    text = script === 'traditional' ? block.hanziTraditional : block.hanzi;
   }
-  return script === 'traditional' ? block.hanziTraditional : block.hanzi;
+  return stripSuffix ? stripBlockSuffix(text, script) : text;
 }
 
 export function resolvePackName(packName: string, script: Script): string {
