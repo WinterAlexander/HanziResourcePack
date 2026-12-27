@@ -211,6 +211,113 @@ describe.skipIf(!hasRealPrism)('real Prism Launcher installation', () => {
   );
 });
 
+const bedrockRoot =
+  process.env.MINECRAFT_BEDROCK_DIR ??
+  'C:\\XboxGames\\Minecraft for Windows\\Content\\data\\resource_packs';
+const hasRealBedrock =
+  existsSync(bedrockRoot) && existsSync(path.join(bedrockRoot, 'vanilla'));
+
+describe.skipIf(!hasRealBedrock)('real Minecraft Bedrock installation', () => {
+  const sources = hasRealBedrock ? loadInstallation(bedrockRoot) : [];
+  let analysisPromise: Promise<AnalysisResult> | undefined;
+  const getAnalysis = (): Promise<AnalysisResult> => {
+    analysisPromise ??= analyze(sources);
+    return analysisPromise;
+  };
+
+  it(
+    'detects the real Bedrock resource packs with brarchive textures',
+    async () => {
+      const result = await getAnalysis();
+      const bedrock = result.editions.bedrock;
+      expect(bedrock).toBeDefined();
+      expect(bedrock?.textureCount).toBeGreaterThan(100);
+      expect(bedrock?.blocks.length).toBeGreaterThan(100);
+      expect(bedrock?.minEngineVersion).toHaveLength(3);
+      expect(bedrock?.warnings).toEqual([]);
+      expect(result.warnings).toEqual([]);
+
+      const blocks = new Map((bedrock?.blocks ?? []).map((block) => [block.relativePath, block]));
+      const expectedLabels: Record<string, string> = {
+        stone: '石头',
+        dirt: '泥土',
+        grass_top: '草方块',
+        log_oak: '橡树原木',
+        log_oak_top: '橡树原木',
+        planks_oak: '橡木板',
+        leaves_oak: '橡树叶',
+        deepslate: '深板岩',
+        stone_granite: '花岗岩',
+        stone_granite_smooth: '磨制花岗岩',
+        sandstone_normal: '砂岩',
+        red_sandstone_normal: '红砂岩',
+        wool_colored_white: '白色羊毛',
+        wool_colored_light_blue: '淡蓝色羊毛',
+        concrete_light_blue: '淡蓝色混凝土',
+        concrete_powder_light_blue: '淡蓝色混凝土粉末',
+        glass_red: '红色玻璃',
+        glass_pane_top_red: '红色玻璃板',
+        hardened_clay_stained_light_blue: '淡蓝色陶瓦',
+        shulker_top_white: '白色潜影盒',
+        dirt_podzol_side: '灰化土',
+        cobblestone_mossy: '青苔圆石',
+        cactus_side: '仙人掌',
+        grass_side: '草方块',
+        fern: '蕨',
+        kelp_top: '海带',
+        reeds: '甘蔗',
+        scaffolding_side: '脚手架',
+      };
+      for (const [name, label] of Object.entries(expectedLabels)) {
+        expect(blocks.get(name)?.hanzi, name).toBe(label);
+      }
+      for (const name of ['cactus_side', 'grass_side', 'fern', 'kelp_top', 'scaffolding_side']) {
+        const bytes = blocks.get(name)?.textureBytes;
+        expect(Array.from(bytes?.subarray(0, 8) ?? []), name).toEqual([
+          0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+        ]);
+      }
+      expect(bedrock?.blocks.some((block) => /_mers$/i.test(block.relativePath))).toBe(false);
+      expect(blocks.has('lava_flow_normal')).toBe(false);
+      expect(blocks.has('water_flow_grey_normal')).toBe(false);
+      expect(blocks.has('sandstone_normal')).toBe(true);
+    },
+    120000,
+  );
+
+  it(
+    'generates a real Bedrock pack with PNG textures and the latest min engine version',
+    async () => {
+      const globalWithCanvas = globalThis as unknown as { OffscreenCanvas?: unknown };
+      const previous = globalWithCanvas.OffscreenCanvas;
+      globalWithCanvas.OffscreenCanvas = FakeOffscreenCanvas;
+      try {
+        const result = await getAnalysis();
+        const bedrock = result.editions.bedrock;
+        const generated = await generatePack(result, 'bedrock', SETTINGS);
+        const version = bedrock?.minEngineVersion?.join('.') ?? '';
+        expect(generated.filename).toBe(`Test_Pack-Bedrock-${version}.mcpack`);
+        expect(generated.blockCount).toBe(bedrock?.blocks.length);
+        expect(generated.warnings).toEqual([]);
+        const archive = unzipSync(new Uint8Array(await generated.blob.arrayBuffer()));
+        const manifest = JSON.parse(strFromU8(archive['manifest.json'])) as {
+          header: { min_engine_version: number[] };
+          modules: Array<{ type: string }>;
+        };
+        expect(manifest.header.min_engine_version).toEqual(bedrock?.minEngineVersion);
+        expect(manifest.modules[0].type).toBe('resources');
+        for (const name of ['stone', 'cactus_side', 'grass_side', 'scaffolding_side']) {
+          expect(archive[`textures/blocks/${name}.png`], name).toBeDefined();
+        }
+        expect(Object.keys(archive).some((entry) => entry.endsWith('.tga'))).toBe(false);
+      } finally {
+        globalWithCanvas.OffscreenCanvas = previous;
+      }
+    },
+    120000,
+  );
+});
+
 class FakeOffscreenCanvas {
   constructor(
     public width: number,

@@ -181,8 +181,8 @@ function getGuideCards(os: OperatingSystem): GuideCard[] {
   const bedrockPaths: Record<OperatingSystem, GuidePath[]> = {
     windows: [
       {
-        value: '%APPDATA%\\Minecraft Bedrock\\Users\\Shared\\games\\com.mojang',
-        label: 'New (1.21.120+)',
+        value: 'C:\\XboxGames\\Minecraft for Windows\\Content\\data\\resource_packs',
+        label: 'Minecraft for Windows (Xbox app)',
       },
       {
         value:
@@ -194,7 +194,8 @@ function getGuideCards(os: OperatingSystem): GuideCard[] {
     linux: [],
   };
   const bedrockNotes: Record<OperatingSystem, string> = {
-    windows: '',
+    windows:
+      'If Minecraft for Windows is installed on another drive, use <code>&lt;drive&gt;:\\XboxGames\\Minecraft for Windows\\Content\\data\\resource_packs</code>.',
     macos: 'Minecraft Bedrock is not available natively on macOS.',
     linux: 'Minecraft Bedrock is not available natively on Linux.',
   };
@@ -265,7 +266,7 @@ function getGuideCards(os: OperatingSystem): GuideCard[] {
       badge: 'Bedrock Edition',
       badgeClass: 'badge-bedrock',
       title: 'Bedrock installation',
-      what: 'Choose your Bedrock <code>com.mojang</code> installation folder. It needs <code>resource_packs</code> with a <code>manifest.json</code>, <code>textures/blocks</code>, and <code>texts/zh_CN.lang</code>.',
+      what: 'Choose your Bedrock <code>resource_packs</code> folder (or a <code>com.mojang</code> folder that contains it). It needs a <code>manifest.json</code>, block textures (<code>textures/blocks</code> or <code>__brarchive/textures/blocks.brarchive</code>), and <code>texts/zh_CN.lang</code>.',
       paths: bedrockPaths[os],
       steps: bedrockPaths[os].length > 0 ? steps : undefined,
       note: bedrockNotes[os],
@@ -1287,6 +1288,9 @@ elements.folderInput.addEventListener('change', () => {
   const files = Array.from(elements.folderInput.files ?? []);
   elements.folderInput.value = '';
   if (files.length === 0) {
+    showSelectionError(
+      'No files were found in the selected folder. Choose the Minecraft installation folder shown in the guide above.',
+    );
     return;
   }
   const sources: SourceFile[] = files.map((file) => ({
@@ -1349,6 +1353,12 @@ elements.dropzone.addEventListener('drop', async (event) => {
   const collected = await collectDropped(event.dataTransfer);
   if (collected.labels.length > 1) {
     showSelectionError('Select a single Minecraft installation.');
+    return;
+  }
+  if (collected.sources.length === 0) {
+    showSelectionError(
+      'No files were found in the dropped folder. Choose the Minecraft installation folder shown in the guide above.',
+    );
     return;
   }
   selectInstallation(

@@ -1,3 +1,5 @@
+import { parseBrarchiveDirectory, readBrarchiveEntry } from './brarchive';
+import { decodeTgaToPng } from './tga';
 import { ZipArchive, type ZipEntry } from './zip';
 import * as parse from './parse';
 import type {
@@ -162,8 +164,24 @@ function isArchiveExtension(ext: string): boolean {
   return ext === '.jar' || ext === '.zip';
 }
 
+function vanillaVersionPriority(path: string): number | undefined {
+  const match = path.match(/(?:^|\/)vanilla_(\d+(?:\.\d+)+)(?:\.(?:zip|mcpack))?(?=\/|$)/i);
+  if (!match) {
+    return undefined;
+  }
+  const parts = match[1].split('.').map((part) => Number(part));
+  const major = parts[0] ?? 0;
+  const minor = parts[1] ?? 0;
+  const patch = parts[2] ?? 0;
+  return -(major * 1_000_000 + minor * 1_000 + patch);
+}
+
 function bedrockPriority(path: string, fromFolder: boolean): number {
   const lower = path.toLowerCase();
+  const versionPriority = vanillaVersionPriority(lower);
+  if (versionPriority !== undefined) {
+    return versionPriority;
+  }
   if (/(?:^|\/)vanilla(?:\/|\.)/.test(lower)) {
     return 0;
   }
@@ -171,6 +189,14 @@ function bedrockPriority(path: string, fromFolder: boolean): number {
     return 1;
   }
   return fromFolder ? 1 : 0;
+}
+
+function compareBedrockSources(a: SourceFile, b: SourceFile): number {
+  const pathA = parse.normalizePath(a.path || a.file.name);
+  const pathB = parse.normalizePath(b.path || b.file.name);
+  const priorityCompare =
+    bedrockPriority(pathA, a.fromFolder) - bedrockPriority(pathB, b.fromFolder);
+  return priorityCompare !== 0 ? priorityCompare : pathA.localeCompare(pathB);
 }
 
 function preferredVersionOf(ctx: Context): string | undefined {
@@ -315,6 +341,56 @@ function mergeBedrockLang(
       target.set(key, { value, priority });
     }
   }
+}
+
+function isPngBytes(bytes: Uint8Array): boolean {
+  return (
+    bytes.byteLength >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  );
+}
+
+function processBedrockBlocksBrarchiveBytes(
+  bytes: Uint8Array,
+  priority: number,
+  ctx: Context,
+  shouldCancel: () => boolean,
+): boolean {
+  const directory = parseBrarchiveDirectory(bytes);
+  if (!directory) {
+    return false;
+  }
+  for (const entry of directory.entries) {
+    if (shouldCancel()) {
+      throw abortError();
+    }
+    const textureEntry = parse.bedrockArchiveTextureEntry(entry.name);
+    if (!textureEntry) {
+      continue;
+    }
+    const { relativePath, tga } = textureEntry;
+    const existing = ctx.bedrockTextures.get(relativePath);
+    if (existing && priority >= existing.priority) {
+      continue;
+    }
+    const raw = readBrarchiveEntry(bytes, directory, entry);
+    if (!raw) {
+      continue;
+    }
+    const data = tga ? decodeTgaToPng(raw) : isPngBytes(raw) ? raw : null;
+    if (!data) {
+      continue;
+    }
+    storeBedrockTexture(ctx, relativePath, data, priority);
+  }
+  return true;
 }
 
 function javaLangFor(ctx: Context, script: 'simplified' | 'traditional') {
@@ -528,6 +604,14 @@ async function processArchive(
         const priority = bedrockPriority(`${archivePath}/${entry.path}`, false);
         const parsed = parse.parseBedrockLang(decodeText(zip.read(entry)));
         mergeBedrockLang(bedrockLangFor(ctx, bedrockLangScript), parsed, priority);
+        continue;
+      }
+      if (parse.isBedrockBlocksBrarchivePath(entry.path)) {
+        const path = `${archivePath}/${entry.path}`;
+        const priority = bedrockPriority(path, false);
+        if (!processBedrockBlocksBrarchiveBytes(zip.read(entry), priority, ctx, shouldCancel)) {
+          ctx.warnings.push(`Could not read ${basename(path)}.`);
+        }
       }
     }
   }
@@ -989,6 +1073,7 @@ export async function analyzeSources(
     source: SourceFile;
   }> = [];
   const bedrockManifestSources: SourceFile[] = [];
+  const bedrockBrarchiveSources: SourceFile[] = [];
 
   for (const source of sources) {
     const path = parse.normalizePath(source.path || source.file.name);
@@ -1046,6 +1131,8 @@ export async function analyzeSources(
         mmcPackSources.push(source);
       } else if (parse.isBedrockManifestPath(path)) {
         bedrockManifestSources.push(source);
+      } else if (parse.isBedrockBlocksBrarchivePath(path)) {
+        bedrockBrarchiveSources.push(source);
       } else if (parse.isRelevantAssetPath(path)) {
         looseAssetSources.push(source);
       }
@@ -1057,6 +1144,8 @@ export async function analyzeSources(
       mmcPackSources.push(source);
     } else if (parse.isBedrockManifestPath(path)) {
       bedrockManifestSources.push(source);
+    } else if (parse.isBedrockBlocksBrarchivePath(path)) {
+      bedrockBrarchiveSources.push(source);
     } else if (parse.isRelevantAssetPath(path)) {
       looseAssetSources.push(source);
     }
@@ -1313,6 +1402,24 @@ export async function analyzeSources(
         throw error;
       }
       ctx.warnings.push(`Could not read ${basename(source.path || source.file.name)}.`);
+    }
+  }
+
+  bedrockBrarchiveSources.sort(compareBedrockSources);
+  for (const source of bedrockBrarchiveSources) {
+    const path = parse.normalizePath(source.path || source.file.name);
+    try {
+      progress({ message: `Reading ${basename(path)}` });
+      const bytes = new Uint8Array(await source.file.arrayBuffer());
+      const priority = bedrockPriority(path, source.fromFolder);
+      if (!processBedrockBlocksBrarchiveBytes(bytes, priority, ctx, shouldCancel)) {
+        ctx.warnings.push(`Could not read ${basename(path)}.`);
+      }
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw error;
+      }
+      ctx.warnings.push(`Could not read ${basename(path)}.`);
     }
   }
 

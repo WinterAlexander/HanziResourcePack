@@ -3,6 +3,8 @@ import type { ChineseScript } from './types';
 const JAVA_TEXTURE = /(?:^|\/)assets\/([^/]+)\/textures\/blocks?\/(.+)\.png$/i;
 const JAVA_LANG = /(?:^|\/)assets\/([^/]+)\/lang\/zh_(cn|tw)\.(?:json|lang)$/i;
 const BEDROCK_TEXTURE = /(?:^|\/)textures\/blocks\/(.+)\.png$/i;
+const BEDROCK_BLOCKS_BRARCHIVE =
+  /(?:^|\/)__brarchive\/textures\/blocks(?:\/[^/]+)*\.brarchive$/i;
 const BEDROCK_LANG = /(?:^|\/)texts\/zh_(cn|tw)\.lang$/i;
 const ROOT_VERSION_JSON = /(?:^|\/)version\.json$/i;
 const VERSIONS_JSON = /(?:^|\/)versions\/([^/]+)\/[^/]+\.json$/i;
@@ -26,6 +28,20 @@ const BLOCK_SUFFIXES = [
   '_off',
   '_open',
   '_closed',
+  '_lit',
+  '_empty',
+  '_occupied',
+  '_honey',
+  '_base',
+  '_pivot',
+  '_round',
+  '_horizontal',
+  '_vertical',
+  '_conditional',
+  '_dormant',
+  '_active',
+  '_inactive',
+  '_normal',
   '_stage0',
   '_stage1',
   '_stage2',
@@ -34,6 +50,17 @@ const BLOCK_SUFFIXES = [
   '_stage5',
   '_stage6',
   '_stage7',
+  '_stage_0',
+  '_stage_1',
+  '_stage_2',
+  '_stage_3',
+  '_stage_4',
+  '_stage_5',
+  '_stage_6',
+  '_stage_7',
+  '_mipmap',
+  '_carried',
+  '_opaque',
 ];
 
 const PACK_FORMATS: Record<string, number> = {
@@ -242,6 +269,33 @@ export function matchBedrockTexture(path: string): string | null {
   return match ? match[1] : null;
 }
 
+export function isBedrockBlocksBrarchivePath(path: string): boolean {
+  return !/(?:^|\/)assets\//i.test(path) && BEDROCK_BLOCKS_BRARCHIVE.test(path);
+}
+
+export function bedrockArchiveTextureEntry(
+  entryName: string,
+): { relativePath: string; tga: boolean } | null {
+  const normalized = entryName.replace(/\\/g, '/').replace(/^\/+/, '');
+  const match = normalized.match(/\.(png|tga)$/i);
+  if (!match) {
+    return null;
+  }
+  const relativePath = normalized.slice(0, -match[0].length);
+  if (!relativePath) {
+    return null;
+  }
+  const segments = relativePath.split('/');
+  if (segments.some((segment) => !segment || segment === '.' || segment === '..')) {
+    return null;
+  }
+  const tga = match[1].toLowerCase() === 'tga';
+  if (tga && /_(?:mers|normal)$/i.test(relativePath)) {
+    return null;
+  }
+  return { relativePath, tga };
+}
+
 export function isBedrockManifestPath(path: string): boolean {
   return /(?:^|\/)manifest\.json$/i.test(path);
 }
@@ -438,6 +492,391 @@ function variantsOf(stem: string): string[] {
   return variants;
 }
 
+function camelCase(value: string): string {
+  const parts = value.split('_').filter(Boolean);
+  return parts
+    .map((part, index) => (index === 0 ? part : part[0].toUpperCase() + part.slice(1)))
+    .join('');
+}
+
+function pascalCase(value: string): string {
+  const camel = camelCase(value);
+  return camel ? camel[0].toUpperCase() + camel.slice(1) : camel;
+}
+
+const FLOWER_KEYS: Record<string, string> = {
+  flower_allium: 'tile.red_flower.allium.name',
+  flower_blue_orchid: 'tile.red_flower.blueOrchid.name',
+  flower_cornflower: 'tile.red_flower.cornflower.name',
+  flower_dandelion: 'tile.yellow_flower.dandelion.name',
+  flower_houstonia: 'tile.red_flower.houstonia.name',
+  flower_lily_of_the_valley: 'tile.red_flower.lilyOfTheValley.name',
+  flower_oxeye_daisy: 'tile.red_flower.oxeyeDaisy.name',
+  flower_paeonia: 'tile.double_plant.paeonia.name',
+  flower_rose: 'tile.red_flower.poppy.name',
+  flower_rose_blue: 'tile.red_flower.blueOrchid.name',
+  flower_tulip_orange: 'tile.red_flower.tulipOrange.name',
+  flower_tulip_pink: 'tile.red_flower.tulipPink.name',
+  flower_tulip_red: 'tile.red_flower.tulipRed.name',
+  flower_tulip_white: 'tile.red_flower.tulipWhite.name',
+  flower_wither_rose: 'tile.wither_rose.name',
+};
+
+const EXACT_TILE_ALIASES: Record<string, string[]> = {
+  sponge: ['tile.sponge.dry.name'],
+  compost: ['tile.composter.name'],
+  compost_ready: ['tile.composter.name'],
+  brick: ['tile.brick_block.name'],
+  border: ['tile.border_block.name'],
+  azalea_leaves_flowers: ['tile.azalea_leaves_flowered.name'],
+  mushroom_red: ['tile.red_mushroom.name'],
+  mushroom_brown: ['tile.brown_mushroom.name'],
+  mushroom_block_skin_red: ['tile.red_mushroom_block.name'],
+  mushroom_block_skin_brown: ['tile.brown_mushroom_block.name'],
+  fern: ['tile.tallgrass.fern.name'],
+  carved_pumpkin: ['tile.carved_pumpkin.name'],
+  pumpkin_face_off: ['tile.carved_pumpkin.name'],
+  pumpkin_face_on: ['tile.lit_pumpkin.name'],
+  melon_side: ['tile.melon_block.name'],
+  melon_top: ['tile.melon_block.name'],
+  repeater_off: ['tile.unpowered_repeater.name'],
+  repeater_on: ['tile.powered_repeater.name'],
+  comparator_off: ['tile.unpowered_comparator.name'],
+  comparator_on: ['tile.powered_comparator.name'],
+  sea_lantern: ['tile.seaLantern.name'],
+  trip_wire: ['tile.tripWire.name'],
+  frogspawn: ['tile.frog_spawn.name'],
+  glowing_obsidian: ['tile.glowingobsidian.name'],
+  glow_item_frame: ['tile.glow_frame.name', 'item.glow_frame.name'],
+  itemframe_background: ['tile.frame.name', 'item.frame.name'],
+  redstone_dust_cross: ['tile.redstone_wire.name'],
+  redstone_dust_line: ['tile.redstone_wire.name'],
+  shulker_top_undyed: ['tile.shulkerBox.name'],
+  sapling_roofed_oak: ['tile.sapling.big_oak.name'],
+  carried_waterlily: ['tile.waterlily.name'],
+  endframe_side: ['tile.end_portal_frame.name'],
+  endframe_top: ['tile.end_portal_frame.name'],
+  endframe_eye: ['item.ender_eye.name'],
+  dried_kelp_side_a: ['tile.dried_kelp_block.name'],
+  dried_kelp_side_b: ['tile.dried_kelp_block.name'],
+  chain1: ['tile.chain.name'],
+  chain2: ['tile.chain.name'],
+  copper_chain1: ['tile.copper_chain.name'],
+  copper_chain2: ['tile.copper_chain.name'],
+  brewing_stand: ['item.brewing_stand.name'],
+  brewing_stand_base: ['item.brewing_stand.name'],
+  compound_creator: ['tile.compoundcreator.name'],
+  element_constructor: ['tile.elementconstructor.name'],
+  lab_table: ['tile.labtable.name'],
+  material_reducer: ['tile.materialreducer.name'],
+  potted_azalea_bush_side: ['tile.azalea.name'],
+  potted_azalea_bush_top: ['tile.azalea.name'],
+  potted_azalea_bush_plant: ['tile.azalea.name'],
+  potted_flowering_azalea_bush_side: ['tile.flowering_azalea.name'],
+  potted_flowering_azalea_bush_top: ['tile.flowering_azalea.name'],
+  potted_flowering_azalea_bush_plant: ['tile.flowering_azalea.name'],
+  stripped_poplar_side_log: ['tile.stripped_poplar_log.name'],
+};
+
+function prefixAliasKeys(lower: string): string[] | null {
+  const pottery = lower.match(/^(.+)_pottery_pattern$/);
+  if (pottery) {
+    return [`item.${pottery[1]}_pottery_sherd.name`];
+  }
+  if (lower.startsWith('compound_creator')) {
+    return ['tile.compoundcreator.name'];
+  }
+  if (lower.startsWith('element_constructor')) {
+    return ['tile.elementconstructor.name'];
+  }
+  if (lower.startsWith('lab_table')) {
+    return ['tile.labtable.name'];
+  }
+  if (lower.startsWith('material_reducer')) {
+    return ['tile.materialreducer.name'];
+  }
+  if (lower.startsWith('fletcher_table')) {
+    return ['tile.fletching_table.name'];
+  }
+  if (lower.startsWith('brewing_stand')) {
+    return ['item.brewing_stand.name'];
+  }
+  if (lower.startsWith('crimson_roots')) {
+    return ['tile.crimson_roots.crimsonRoots.name'];
+  }
+  if (lower.startsWith('warped_roots')) {
+    return ['tile.warped_roots.warpedRoots.name'];
+  }
+  if (lower.startsWith('small_dripleaf_stem')) {
+    return ['tile.small_dripleaf_block.name'];
+  }
+  if (lower.startsWith('eyeblossom')) {
+    return lower.includes('dormant')
+      ? ['tile.closed_eyeblossom.name']
+      : ['tile.open_eyeblossom.name'];
+  }
+  if (lower.startsWith('potted_flowering_azalea_bush')) {
+    return ['tile.flowering_azalea.name'];
+  }
+  if (lower.startsWith('potted_azalea_bush')) {
+    return ['tile.azalea.name'];
+  }
+  const element = lower.match(/^element_\d+_([a-z]+)$/);
+  if (element) {
+    return [`tile.element.${element[1]}.name`];
+  }
+  const glowStick = lower.match(/^glow_stick_(.+)$/);
+  if (glowStick) {
+    return [`item.glow_stick.${camelCase(glowStick[1])}.name`];
+  }
+  const coralFan = lower.match(/^coral_fan_([a-z]+)(_dead)?$/);
+  if (coralFan) {
+    const group = coralFan[2] ? 'coral_fan_dead' : 'coral_fan';
+    return [`tile.${group}.${coralFan[1]}_fan.name`];
+  }
+  const coralPlant = lower.match(/^coral_plant_([a-z]+)(_dead)?$/);
+  if (coralPlant) {
+    const suffix = coralPlant[2] ?? '';
+    return [`tile.coral.${coralPlant[1]}${suffix}.name`];
+  }
+  const legacyDoor = lower.match(/^door_(acacia|birch|dark_oak|jungle|spruce)_(?:lower|upper)$/);
+  if (legacyDoor) {
+    return [`tile.${legacyDoor[1]}_door.name`];
+  }
+  return null;
+}
+
+function bedrockAliasKeys(lower: string): string[] {
+  if (EXACT_TILE_ALIASES[lower]) {
+    return EXACT_TILE_ALIASES[lower];
+  }
+  if (FLOWER_KEYS[lower]) {
+    return [FLOWER_KEYS[lower]];
+  }
+  const prefixKeys = prefixAliasKeys(lower);
+  if (prefixKeys) {
+    return prefixKeys;
+  }
+  if (/^rail_(?:normal|golden|detector|activator)(?:_|$)/.test(lower)) {
+    if (lower.startsWith('rail_normal')) {
+      return ['tile.rail.name'];
+    }
+    if (lower.startsWith('rail_golden')) {
+      return ['tile.golden_rail.name'];
+    }
+    if (lower.startsWith('rail_detector')) {
+      return ['tile.detector_rail.name'];
+    }
+    return ['tile.activator_rail.name'];
+  }
+  if (/^(?:door_wood|wood_door)/.test(lower)) {
+    return ['tile.wooden_door.name'];
+  }
+  if (/^(?:door_iron|iron_door)/.test(lower)) {
+    return ['tile.iron_door.name'];
+  }
+  if (/^wheat(?:_|$)/.test(lower)) {
+    return ['tile.wheat.name'];
+  }
+  if (/^carrots(?:_|$)/.test(lower)) {
+    return ['tile.carrots.name'];
+  }
+  if (/^potatoes(?:_|$)/.test(lower)) {
+    return ['tile.potatoes.name'];
+  }
+  if (/^beetroots(?:_|$)/.test(lower)) {
+    return ['tile.beetroot.name'];
+  }
+  if (/^nether_wart_stage_/.test(lower)) {
+    return ['tile.nether_wart.name'];
+  }
+  if (/^torchflower_crop(?:_|$)/.test(lower)) {
+    return ['tile.torchflower_crop.name'];
+  }
+  if (/^pitcher_crop(?:_|$)/.test(lower)) {
+    return ['tile.pitcher_crop.name'];
+  }
+  if (/^melon_stem(?:_|$)/.test(lower)) {
+    return ['tile.melon_stem.name'];
+  }
+  if (/^pumpkin_stem(?:_|$)/.test(lower)) {
+    return ['tile.pumpkin_stem.name'];
+  }
+  if (/^kelp(?:_|$)/.test(lower)) {
+    return ['tile.kelp.name'];
+  }
+  if (/^seagrass_/.test(lower)) {
+    return ['tile.seagrass.seagrass.name'];
+  }
+  if (/^stonecutter2(?:_|$)/.test(lower)) {
+    return ['tile.stonecutter.name'];
+  }
+  if (/^purpur_pillar(?:_|$)/.test(lower)) {
+    return ['tile.purpur_block.lines.name'];
+  }
+  return [];
+}
+
+function findBedrockTranslation(
+  bedrockLang: Map<string, string>,
+  variants: string[],
+): string | undefined {
+  const lookup = (keys: Iterable<string>): string | undefined => {
+    for (const key of keys) {
+      const value = bedrockLang.get(key);
+      if (value) {
+        return value;
+      }
+    }
+    return undefined;
+  };
+
+  const fallbackKeys: string[] = [];
+  for (const name of variants) {
+    const lower = name.toLowerCase();
+    const direct = lookup([
+      `tile.${name}.name`,
+      `tile.${lower}.name`,
+      `tile.${lower}.${lower}.name`,
+      `tile.${lower}.default.name`,
+      `tile.${lower}_block.name`,
+    ]);
+    if (direct) {
+      return direct;
+    }
+
+    const alias = lookup(bedrockAliasKeys(lower));
+    if (alias) {
+      return alias;
+    }
+
+    const wool = lower.match(/^wool_colored_(.+)$/);
+    if (wool) {
+      const color = wool[1];
+      const found = lookup([
+        `tile.wool.${camelCase(color)}.name`,
+        `tile.wool.${color}.name`,
+      ]);
+      if (found) {
+        return found;
+      }
+    }
+
+    const concretePowder = lower.match(/^concrete_powder_(.+)$/);
+    if (concretePowder) {
+      const color = concretePowder[1];
+      const found = lookup([
+        `tile.concretePowder.${camelCase(color)}.name`,
+        `tile.concretePowder.${color}.name`,
+      ]);
+      if (found) {
+        return found;
+      }
+    }
+
+    const stainedClay = lower.match(/^hardened_clay_stained_(.+)$/);
+    if (stainedClay) {
+      const color = stainedClay[1];
+      const found = lookup([
+        `tile.stained_hardened_clay.${camelCase(color)}.name`,
+        `tile.stained_hardened_clay.${color}.name`,
+      ]);
+      if (found) {
+        return found;
+      }
+    }
+
+    const glassPane = lower.match(/^glass_pane_top_(.+)$/);
+    if (glassPane) {
+      const color = glassPane[1];
+      const found = lookup([
+        `tile.stained_glass_pane.${color}.name`,
+        `tile.stained_glass_pane.${camelCase(color)}.name`,
+      ]);
+      if (found) {
+        return found;
+      }
+    }
+
+    const stainedGlass = lower.match(/^glass_(.+)$/);
+    if (stainedGlass && stainedGlass[1] !== 'pane') {
+      const color = stainedGlass[1];
+      const found = lookup([
+        `tile.stained_glass.${color}.name`,
+        `tile.stained_glass.${camelCase(color)}.name`,
+      ]);
+      if (found) {
+        return found;
+      }
+    }
+
+    const shulker = lower.match(/^shulker_top_(.+)$/);
+    if (shulker) {
+      const color = shulker[1];
+      const found = lookup([
+        `tile.shulkerBox${pascalCase(color)}.name`,
+        `tile.shulkerBox.${camelCase(color)}.name`,
+      ]);
+      if (found) {
+        return found;
+      }
+    }
+
+    if (lower === 'dirt_podzol') {
+      const found = lookup(['tile.podzol.name']);
+      if (found) {
+        return found;
+      }
+    }
+
+    if (lower.endsWith('_mossy')) {
+      const found = lookup([`tile.mossy_${lower.slice(0, -'_mossy'.length)}.name`]);
+      if (found) {
+        return found;
+      }
+    }
+
+    const parts = lower.split('_');
+    for (let split = 1; split < parts.length; split++) {
+      const group = parts.slice(0, split).join('_');
+      const remainder = parts.slice(split).join('_');
+      const groups = group === camelCase(group) ? [group] : [group, camelCase(group)];
+      const remainderVariants = new Set([
+        remainder,
+        camelCase(remainder),
+        pascalCase(remainder),
+      ]);
+      if (remainder === 'normal') {
+        remainderVariants.add('default');
+      }
+      if (remainder === 'carved') {
+        remainderVariants.add('chiseled');
+      }
+      const keys: string[] = [];
+      const reversedKeys: string[] = [];
+      const reverseGroups = remainder === camelCase(remainder) ? [remainder] : [remainder, camelCase(remainder)];
+      const reverseVariants = new Set([group, camelCase(group), pascalCase(group)]);
+      for (const groupName of groups) {
+        for (const variant of remainderVariants) {
+          keys.push(`tile.${groupName}.${variant}.name`);
+        }
+        fallbackKeys.push(`tile.${groupName}.name`);
+      }
+      for (const groupName of reverseGroups) {
+        for (const variant of reverseVariants) {
+          reversedKeys.push(`tile.${groupName}.${variant}.name`);
+        }
+      }
+      const found = lookup(keys) ?? lookup(reversedKeys);
+      if (found) {
+        return found;
+      }
+    }
+  }
+
+  return lookup(fallbackKeys);
+}
+
 export function findTranslation(
   edition: 'java' | 'bedrock',
   namespace: string,
@@ -497,16 +936,6 @@ export function findTranslation(
     }
     return undefined;
   }
-  for (const name of variants) {
-    const exact = bedrockLang.get(`tile.${name}.name`);
-    if (exact) {
-      return exact;
-    }
-    const lower = bedrockLang.get(`tile.${name.toLowerCase()}.name`);
-    if (lower) {
-      return lower;
-    }
-  }
-  return undefined;
+  return findBedrockTranslation(bedrockLang, variants);
 }
 

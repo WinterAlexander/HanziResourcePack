@@ -31,6 +31,69 @@ function makeZip(files: Record<string, string | Uint8Array>): Uint8Array {
   return zipSync(entries, { level: 0 });
 }
 
+function makeBrarchive(entries: Record<string, Uint8Array>): Uint8Array {
+  const names = Object.keys(entries);
+  const dataStart = 16 + names.length * 256;
+  const bytes = new Uint8Array(
+    dataStart + names.reduce((total, name) => total + entries[name].byteLength, 0),
+  );
+  const view = new DataView(bytes.buffer);
+  view.setUint32(8, names.length, true);
+  view.setUint32(12, 1, true);
+  let offset = 0;
+  names.forEach((name, index) => {
+    const entryBase = 16 + index * 256;
+    const encoded = strToU8(name);
+    bytes[entryBase] = encoded.byteLength;
+    bytes.set(encoded, entryBase + 1);
+    view.setUint32(entryBase + 248, offset, true);
+    view.setUint32(entryBase + 252, entries[name].byteLength, true);
+    bytes.set(entries[name], dataStart + offset);
+    offset += entries[name].byteLength;
+  });
+  return bytes;
+}
+
+const PNG_SIGNATURE = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function png(tag: string): Uint8Array {
+  return Uint8Array.from([...PNG_SIGNATURE, ...strToU8(tag)]);
+}
+
+function makeTga(
+  width: number,
+  height: number,
+  pixelDepth: 24 | 32,
+  pixels: number[][],
+): Uint8Array {
+  const bytesPerPixel = pixelDepth / 8;
+  const bytes = new Uint8Array(18 + width * height * bytesPerPixel);
+  const view = new DataView(bytes.buffer);
+  bytes[2] = 2;
+  view.setUint16(12, width, true);
+  view.setUint16(14, height, true);
+  bytes[16] = pixelDepth;
+  bytes[17] = pixelDepth === 32 ? 0x08 : 0;
+  pixels.forEach((pixel, index) => bytes.set(pixel, 18 + index * bytesPerPixel));
+  return bytes;
+}
+
+function bedrockManifest(minEngine: [number, number, number]): string {
+  return JSON.stringify({
+    format_version: 2,
+    header: {
+      name: 'vanilla',
+      description: 'Vanilla resources',
+      uuid: '00000000-0000-0000-0000-000000000001',
+      version: [1, 0, 0],
+      min_engine_version: minEngine,
+    },
+    modules: [
+      { type: 'resources', uuid: '00000000-0000-0000-0000-000000000002', version: [1, 0, 0] },
+    ],
+  });
+}
+
 function fileSource(
   path: string,
   content: string | Uint8Array,
@@ -274,6 +337,132 @@ describe('installation detection', () => {
     expect(result.editions.bedrock?.minEngineVersion).toEqual([1, 21, 0]);
     expect(result.editions.bedrock?.blocks.length).toBeGreaterThan(0);
     expect(result.editions.java).toBeUndefined();
+  });
+
+  it('reads Bedrock block textures from .brarchive files with version overlays', async () => {
+    const lang = 'tile.stone.name=石头\ntile.dirt.name=泥土\ntile.deepslate.name=深板岩\n';
+    const result = await analyze([
+      fileSource('resource_packs/vanilla/manifest.json', bedrockManifest([1, 13, 0])),
+      fileSource(
+        'resource_packs/vanilla/__brarchive/textures/blocks.brarchive',
+        makeBrarchive({
+          'stone.png': png('vanilla-stone'),
+          'dirt.png': png('vanilla-dirt'),
+          'grass_side.tga': PNG_SIGNATURE,
+        }),
+      ),
+      fileSource('resource_packs/vanilla/texts/zh_CN.lang', lang),
+      fileSource(
+        'resource_packs/vanilla_1.17.0/manifest.json',
+        bedrockManifest([1, 17, 0]),
+      ),
+      fileSource(
+        'resource_packs/vanilla_1.17.0/__brarchive/textures/blocks/deepslate.brarchive',
+        makeBrarchive({ 'deepslate.png': png('deepslate') }),
+      ),
+      fileSource(
+        'resource_packs/vanilla_1.21.90/manifest.json',
+        bedrockManifest([1, 21, 90]),
+      ),
+      fileSource(
+        'resource_packs/vanilla_1.21.90/__brarchive/textures/blocks.brarchive',
+        makeBrarchive({ 'stone.png': png('old-stone') }),
+      ),
+      fileSource(
+        'resource_packs/vanilla_1.21.100/manifest.json',
+        bedrockManifest([1, 21, 100]),
+      ),
+      fileSource(
+        'resource_packs/vanilla_1.21.100/__brarchive/textures/blocks.brarchive',
+        makeBrarchive({ 'stone.png': png('new-stone') }),
+      ),
+    ]);
+    const bedrock = result.editions.bedrock;
+    expect(bedrock?.minEngineVersion).toEqual([1, 21, 100]);
+    expect(bedrock?.textureCount).toBe(3);
+    const blocks = new Map((bedrock?.blocks ?? []).map((block) => [block.relativePath, block]));
+    expect(blocks.get('stone')?.hanzi).toBe('石头');
+    expect(Array.from(blocks.get('stone')!.textureBytes)).toEqual(Array.from(png('new-stone')));
+    expect(blocks.get('dirt')?.hanzi).toBe('泥土');
+    expect(blocks.get('deepslate')?.hanzi).toBe('深板岩');
+    expect(blocks.has('grass_side')).toBe(false);
+  });
+
+  it('converts TGA textures from Bedrock block brarchives and skips PBR masks', async () => {
+    const tga = makeTga(1, 1, 32, [[10, 20, 30, 40]]);
+    const result = await analyze([
+      fileSource('resource_packs/vanilla/manifest.json', bedrockManifest([1, 21, 0])),
+      fileSource(
+        'resource_packs/vanilla/__brarchive/textures/blocks.brarchive',
+        makeBrarchive({
+          'stone.png': png('stone'),
+          'cactus_side.tga': tga,
+          'stone_mers.tga': tga,
+          'stone_normal.tga': tga,
+        }),
+        false,
+      ),
+      fileSource(
+        'resource_packs/vanilla/texts/zh_CN.lang',
+        'tile.stone.name=石头\ntile.cactus.name=仙人掌\n',
+      ),
+    ]);
+    const bedrock = result.editions.bedrock;
+    expect(bedrock?.textureCount).toBe(2);
+    const blocks = new Map((bedrock?.blocks ?? []).map((block) => [block.relativePath, block]));
+    expect(blocks.get('cactus_side')?.hanzi).toBe('仙人掌');
+    expect(Array.from(blocks.get('cactus_side')!.textureBytes.subarray(0, 8))).toEqual(
+      Array.from(PNG_SIGNATURE),
+    );
+    expect(blocks.has('stone_mers')).toBe(false);
+    expect(blocks.has('stone_normal')).toBe(false);
+  });
+
+  it('keeps non-vanilla packs from overriding vanilla textures, language, and manifest', async () => {
+    const result = await analyze([
+      fileSource(
+        'data/resource_packs/chemistry/texts/zh_CN.lang',
+        'tile.stone.name=化学石头\ntile.dirt.name=化学泥土\ntile.chemical_heat.name=加热块\n',
+      ),
+      fileSource('data/resource_packs/chemistry/manifest.json', bedrockManifest([1, 26, 0])),
+      fileSource(
+        'data/resource_packs/chemistry/__brarchive/textures/blocks.brarchive',
+        makeBrarchive({
+          'stone.png': png('chemistry-stone'),
+          'chemical_heat.png': png('chemical-heat'),
+        }),
+      ),
+      fileSource('data/resource_packs/chemistry/textures/blocks/dirt.png', png('chemistry-dirt')),
+      fileSource('data/resource_packs/vanilla/manifest.json', bedrockManifest([1, 13, 0])),
+      fileSource(
+        'data/resource_packs/vanilla/__brarchive/textures/blocks.brarchive',
+        makeBrarchive({ 'stone.png': png('vanilla-stone') }),
+      ),
+      fileSource('data/resource_packs/vanilla/textures/blocks/dirt.png', png('vanilla-dirt')),
+      fileSource(
+        'data/resource_packs/vanilla/texts/zh_CN.lang',
+        'tile.stone.name=石头\ntile.dirt.name=泥土\ntile.chemical_heat.name=加热块\n',
+      ),
+      fileSource(
+        'data/resource_packs/vanilla_1.21.90/manifest.json',
+        bedrockManifest([1, 21, 90]),
+      ),
+      fileSource(
+        'data/resource_packs/vanilla_1.21.90/texts/zh_CN.lang',
+        'tile.stone.name=新石头\n',
+      ),
+    ]);
+    const bedrock = result.editions.bedrock;
+    expect(bedrock?.minEngineVersion).toEqual([1, 21, 90]);
+    const blocks = new Map((bedrock?.blocks ?? []).map((block) => [block.relativePath, block]));
+    expect(blocks.get('stone')?.hanzi).toBe('新石头');
+    expect(Array.from(blocks.get('stone')!.textureBytes)).toEqual(Array.from(png('vanilla-stone')));
+    expect(blocks.get('dirt')?.hanzi).toBe('泥土');
+    expect(Array.from(blocks.get('dirt')!.textureBytes)).toEqual(Array.from(png('vanilla-dirt')));
+    expect(blocks.get('chemical_heat')?.hanzi).toBe('加热块');
+    expect(Array.from(blocks.get('chemical_heat')!.textureBytes)).toEqual(
+      Array.from(png('chemical-heat')),
+    );
   });
 
   it('does not treat standalone .mcpack files as installations', async () => {
