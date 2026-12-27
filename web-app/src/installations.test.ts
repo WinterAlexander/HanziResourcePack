@@ -691,10 +691,18 @@ describe('pack generation', () => {
       const analysis = await analyze(sources);
       const { generated, archive } = await generate(analysis, 'java');
       const meta = parseJson(archive['pack.mcmeta']) as {
-        pack: { pack_format?: number; min_format?: number; max_format?: number };
+        pack: {
+          description?: string;
+          pack_format?: number;
+          min_format?: number;
+          max_format?: number;
+        };
       };
       expect(meta.pack.pack_format).toBe(expectedFormat);
       expect(meta.pack.min_format).toBeUndefined();
+      expect(meta.pack.description).toBe(
+        'Test Pack - Simplified Chinese, Pinyin, Hard mode, 64px',
+      );
       expect(archive['assets/minecraft/textures/block/stone.png']).toBeDefined();
       expect(generated.filename).toBe(`Test_Pack-Java-${expectedVersion}.zip`);
     },
@@ -749,13 +757,63 @@ describe('pack generation', () => {
     const analysis = await analyze(bedrockInstallation([1, 21, 0]));
     const { generated, archive } = await generate(analysis, 'bedrock');
     const manifest = parseJson(archive['manifest.json']) as {
-      header: { min_engine_version: number[] };
+      header: { description?: string; min_engine_version: number[] };
       modules: Array<{ type: string }>;
     };
     expect(manifest.header.min_engine_version).toEqual([1, 21, 0]);
+    expect(manifest.header.description).toBe(
+      'Test Pack - Simplified Chinese, Pinyin, Hard mode, 64px',
+    );
     expect(manifest.modules[0].type).toBe('resources');
     expect(archive['textures/blocks/stone.png']).toBeDefined();
     expect(generated.filename).toBe('Test_Pack-Bedrock-1.21.0.mcpack');
+  });
+
+  it('includes custom options in Java and Bedrock pack descriptions', async () => {
+    const settings: Settings = {
+      ...SETTINGS,
+      packName: 'Custom Pack',
+      script: 'traditional',
+      pronunciation: 'bopomofo',
+      keepTextures: true,
+      textureSize: 128,
+      maxFontSize: 32,
+      textOpacity: 0.8,
+    };
+    const expected =
+      'Custom Pack - Traditional Chinese, Bopomofo, 128px, Text opacity 80%, Max font 32px';
+
+    const javaAnalysis = await analyze(standardInstallation('1.21.1'));
+    const javaGenerated = await generatePack(javaAnalysis, 'java', settings);
+    const javaArchive = parseGeneratedZip(new Uint8Array(await javaGenerated.blob.arrayBuffer()));
+    const javaMeta = parseJson(javaArchive['pack.mcmeta']) as {
+      pack: { description?: string };
+    };
+    expect(javaMeta.pack.description).toBe(expected);
+
+    const bedrockAnalysis = await analyze(bedrockInstallation([1, 21, 0]));
+    const bedrockGenerated = await generatePack(bedrockAnalysis, 'bedrock', settings);
+    const bedrockArchive = parseGeneratedZip(
+      new Uint8Array(await bedrockGenerated.blob.arrayBuffer()),
+    );
+    const bedrockManifest = parseJson(bedrockArchive['manifest.json']) as {
+      header: { description?: string };
+    };
+    expect(bedrockManifest.header.description).toBe(expected);
+
+    const noPronunciation = await generatePack(javaAnalysis, 'java', {
+      ...SETTINGS,
+      pronunciation: 'none',
+    });
+    const noPronunciationArchive = parseGeneratedZip(
+      new Uint8Array(await noPronunciation.blob.arrayBuffer()),
+    );
+    const noPronunciationMeta = parseJson(noPronunciationArchive['pack.mcmeta']) as {
+      pack: { description?: string };
+    };
+    expect(noPronunciationMeta.pack.description).toBe(
+      'Test Pack - Simplified Chinese, No pronunciation, Hard mode, 64px',
+    );
   });
 
 });

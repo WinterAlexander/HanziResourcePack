@@ -35,6 +35,7 @@ function byId<T extends HTMLElement>(id: string): T {
 
 const elements = {
   dropzone: byId<HTMLDivElement>('dropzone'),
+  edgeMobileHint: byId<HTMLParagraphElement>('edge-mobile-hint'),
   pickFolder: byId<HTMLButtonElement>('pick-folder'),
   pickFiles: byId<HTMLButtonElement>('pick-files'),
   folderInput: byId<HTMLInputElement>('folder-input'),
@@ -388,6 +389,9 @@ let previewToken = 0;
 let previewFrame = 0;
 const detectedOS = detectOperatingSystem();
 let currentOS: OperatingSystem = detectedOS;
+if (/\bEdg\//i.test(navigator.userAgent)) {
+  elements.edgeMobileHint.hidden = false;
+}
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => {
@@ -1206,8 +1210,20 @@ async function runAnalysis(): Promise<void> {
     installationVersions = result.javaVersionDetails;
     installationBedrockVersions = result.bedrockVersionDetails;
     installationHasBedrock = Boolean(result.editions.bedrock);
-    const ready = updateSection1Readiness();
+    const hasUsableBlocks = (['java', 'bedrock'] as Edition[]).some(
+      (edition) => (result.editions[edition]?.blocks.length ?? 0) > 0,
+    );
     analyzing = false;
+    if (!hasUsableBlocks) {
+      section1Complete = false;
+      renderInstallation();
+      elements.scanStatus.textContent = '';
+      renderAnalysisSummary();
+      renderGlobalWarnings();
+      updateGenerateButton();
+      return;
+    }
+    const ready = updateSection1Readiness();
     if (!ready) {
       renderInstallation();
       elements.scanStatus.textContent = 'Select a Minecraft version to continue.';
