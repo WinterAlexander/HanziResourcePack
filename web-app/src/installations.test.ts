@@ -21,6 +21,7 @@ const SETTINGS: Settings = {
   textureSize: 64,
   maxFontSize: 0,
   textOpacity: 1,
+  transformBlocks: false,
 };
 
 function makeZip(files: Record<string, string | Uint8Array>): Uint8Array {
@@ -188,6 +189,142 @@ function curseForgeInstallation(version: string, packFormat?: number): SourceFil
     fileSource(`${instance}.jar`, makeZip(javaAssets())),
     fileSource(`${instance}.json`, versionJson(version, packFormat)),
   ];
+}
+
+function twilightForestMod(): SourceFile {
+  return fileSource(
+    '.minecraft/mods/twilightforest-test.jar',
+    makeZip({
+      'assets/twilightforest/lang/zh_cn.json': JSON.stringify({
+        'block.twilightforest.bold_stone_pillar': '粗石柱',
+        'block.twilightforest.canopy_planks': '苍穹木板',
+        'block.twilightforest.canopy_banister': '苍穹木栏杆',
+        'block.twilightforest.canopy_stairs': '苍穹木楼梯',
+        'block.twilightforest.cracked_castle_brick_stairs': '裂纹城堡砖楼梯',
+        'block.twilightforest.candelabra': '烛台',
+        'block.twilightforest.wrought_iron_fence': '锻铁栅栏',
+        'block.twilightforest.canopy_window_pane': '苍穹木窗户板',
+      }),
+      'assets/twilightforest/textures/block/stone_pillar_side.png': TEXTURE,
+      'assets/twilightforest/textures/block/stone_pillar_end.png': TEXTURE,
+      'assets/twilightforest/textures/block/wood/planks_canopy_0.png': TEXTURE,
+      'assets/twilightforest/textures/block/cracked_castle_brick_stairs.png': TEXTURE,
+      'assets/twilightforest/textures/block/candelabra.png': TEXTURE,
+      'assets/twilightforest/textures/block/wrought_iron.png': TEXTURE,
+      'assets/twilightforest/textures/block/canopy_window_pane_top.png': TEXTURE,
+      'assets/twilightforest/blockstates/bold_stone_pillar.json': JSON.stringify({
+        variants: {
+          'axis=x': { model: 'twilightforest:block/bold_stone_pillar_horizontal' },
+          'axis=y': { model: 'twilightforest:block/bold_stone_pillar' },
+        },
+      }),
+      'assets/twilightforest/models/block/bold_stone_pillar.json': JSON.stringify({
+        parent: 'minecraft:block/cube_column',
+        textures: {
+          end: 'twilightforest:block/stone_pillar_end',
+          side: 'twilightforest:block/stone_pillar_side',
+        },
+      }),
+      'assets/twilightforest/models/block/bold_stone_pillar_horizontal.json': JSON.stringify({
+        parent: 'twilightforest:block/bold_stone_pillar',
+      }),
+      'assets/twilightforest/blockstates/canopy_planks.json': JSON.stringify({
+        variants: { '': { model: 'twilightforest:block/canopy_planks' } },
+      }),
+      'assets/twilightforest/models/block/canopy_planks.json': JSON.stringify({
+        parent: 'minecraft:block/cube_all',
+        textures: {
+          all: 'twilightforest:block/wood/planks_canopy_0',
+          particle: '#all',
+        },
+      }),
+      'assets/twilightforest/blockstates/canopy_banister.json': JSON.stringify({
+        variants: { '': { model: 'twilightforest:block/canopy_banister' } },
+      }),
+      'assets/twilightforest/models/block/canopy_banister.json': JSON.stringify({
+        textures: { texture: 'twilightforest:block/wood/planks_canopy_0' },
+        elements: [
+          {
+            from: [2.5, 0, 13],
+            to: [5.5, 16, 16],
+            faces: { north: {}, south: {}, east: {}, west: {} },
+          },
+        ],
+      }),
+      'assets/twilightforest/blockstates/canopy_stairs.json': JSON.stringify({
+        variants: { '': { model: 'twilightforest:block/canopy_stairs' } },
+      }),
+      'assets/twilightforest/models/block/canopy_stairs.json': JSON.stringify({
+        parent: 'minecraft:block/cube_all',
+        textures: { all: 'twilightforest:block/wood/planks_canopy_0' },
+      }),
+      'assets/twilightforest/blockstates/cracked_castle_brick_stairs.json': JSON.stringify({
+        variants: { '': { model: 'twilightforest:block/cracked_castle_brick_stairs' } },
+      }),
+      'assets/twilightforest/models/block/cracked_castle_brick_stairs.json': JSON.stringify({
+        textures: { all: 'twilightforest:block/cracked_castle_brick_stairs' },
+        elements: [
+          {
+            from: [0, 0, 0],
+            to: [16, 8, 16],
+            faces: { down: {}, up: {}, north: {}, south: {}, east: {}, west: {} },
+          },
+          {
+            from: [8, 8, 0],
+            to: [16, 16, 16],
+            faces: { up: {}, north: {}, south: {}, east: {}, west: {} },
+          },
+        ],
+      }),
+      'assets/twilightforest/blockstates/candelabra.json': JSON.stringify({
+        variants: { '': { model: 'twilightforest:block/candelabra' } },
+      }),
+      'assets/twilightforest/models/block/candelabra.json': JSON.stringify({
+        textures: { candelabra: 'twilightforest:block/candelabra' },
+        elements: [
+          {
+            from: [0, 1, 8],
+            to: [16, 7, 8],
+            faces: { north: {}, south: {} },
+          },
+        ],
+      }),
+      'assets/twilightforest/blockstates/wrought_iron_fence.json': JSON.stringify({
+        multipart: [
+          {
+            apply: { model: 'twilightforest:block/wrought_iron_fence_post' },
+          },
+        ],
+      }),
+      'assets/twilightforest/models/block/wrought_iron_fence_post.json': JSON.stringify({
+        textures: { all: 'twilightforest:block/wrought_iron' },
+        elements: [
+          {
+            from: [7, 0, 7],
+            to: [9, 16, 9],
+            faces: { north: {}, south: {}, east: {}, west: {} },
+          },
+        ],
+      }),
+      'assets/twilightforest/blockstates/canopy_window_pane.json': JSON.stringify({
+        multipart: [
+          {
+            apply: { model: 'twilightforest:block/canopy_window_pane_post' },
+          },
+        ],
+      }),
+      'assets/twilightforest/models/block/canopy_window_pane_post.json': JSON.stringify({
+        textures: { edge: 'twilightforest:block/canopy_window_pane_top' },
+        elements: [
+          {
+            from: [7, 0, 7],
+            to: [9, 16, 9],
+            faces: { down: {}, up: {} },
+          },
+        ],
+      }),
+    }),
+  );
 }
 
 function bedrockInstallation(
@@ -602,6 +739,93 @@ describe('installation detection', () => {
     expect(result.editions.bedrock).toBeUndefined();
   });
 
+  it('translates mod block textures from blockstate models', async () => {
+    const result = await analyze([
+      ...standardInstallation('1.21.1'),
+      twilightForestMod(),
+    ]);
+    const blocks = new Map(
+      (result.editions.java?.blocks ?? []).map((block) => [block.key, block]),
+    );
+    const overlays = new Map(
+      (result.editions.java?.overlayBlocks ?? []).map((block) => [block.key, block]),
+    );
+    expect(blocks.get('java:twilightforest:stone_pillar_side')?.hanzi).toBe('粗石柱');
+    expect(blocks.get('java:twilightforest:stone_pillar_end')?.hanzi).toBe('粗石柱');
+    expect(blocks.get('java:twilightforest:stone_pillar_side')?.textPadding).toBeUndefined();
+    expect(blocks.get('java:twilightforest:wood/planks_canopy_0')?.hanzi).toBe('苍穹木板');
+    expect(
+      blocks.get('java:twilightforest:cracked_castle_brick_stairs')?.textPadding,
+    ).toBeGreaterThan(0);
+    expect(overlays.get('java:override:twilightforest:canopy_banister')?.hanzi).toBe(
+      '苍穹木栏杆',
+    );
+    expect(overlays.get('java:override:twilightforest:candelabra')?.hanzi).toBe('烛台');
+    expect(
+      overlays.get('java:override:twilightforest:wrought_iron_fence')?.hanzi,
+    ).toBe('锻铁栅栏');
+    expect(blocks.has('java:twilightforest:canopy_window_pane_top')).toBe(false);
+    expect(blocks.has('java:twilightforest:wrought_iron')).toBe(false);
+    expect(blocks.has('java:twilightforest:candelabra')).toBe(false);
+    expect(result.editions.java?.modelOverrides).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          namespace: 'twilightforest',
+          relativePath: 'block/hanzi_overlays/wrought_iron_fence',
+          textureNamespace: 'twilightforest',
+          textureRelativePath: 'hanzi_overlays/wrought_iron_fence',
+          template: 'cross',
+        }),
+        expect.objectContaining({
+          namespace: 'twilightforest',
+          relativePath: 'block/candelabra',
+        }),
+        expect.objectContaining({
+          namespace: 'twilightforest',
+          relativePath: 'block/canopy_banister',
+        }),
+        expect.objectContaining({
+          namespace: 'twilightforest',
+          relativePath: 'block/wrought_iron_fence_post',
+        }),
+      ]),
+    );
+    expect(
+      result.editions.java?.modelOverrides?.some(
+        (override) => override.relativePath === 'block/hanzi_overlays/candelabra',
+      ),
+    ).toBe(false);
+    expect(result.editions.java?.textureCopies).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          namespace: 'twilightforest',
+          relativePath: 'wood/planks_canopy_0',
+        }),
+        expect.objectContaining({
+          namespace: 'twilightforest',
+          relativePath: 'candelabra',
+        }),
+      ]),
+    );
+    expect(result.editions.java?.blockstateOverrides).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          namespace: 'twilightforest',
+          id: 'wrought_iron_fence',
+        }),
+      ]),
+    );
+    expect(
+      result.editions.java?.blockstateOverrides?.some(
+        (override) =>
+          override.id === 'canopy_banister' ||
+          override.id === 'candelabra' ||
+          override.id === 'canopy_window_pane',
+      ),
+    ).toBe(false);
+    expect(blocks.get('java:minecraft:stone')?.hanzi).toBe('石头');
+  });
+
   it('rejects mixed Java and Bedrock input', async () => {
     const sources = [
       ...standardInstallation('1.21.1'),
@@ -673,8 +897,8 @@ describe('pack generation', () => {
     globalWithCanvas.OffscreenCanvas = originalOffscreenCanvas;
   });
 
-  async function generate(result: AnalysisResult, edition: Edition) {
-    const generated = await generatePack(result, edition, SETTINGS);
+  async function generate(result: AnalysisResult, edition: Edition, settings = SETTINGS) {
+    const generated = await generatePack(result, edition, settings);
     const archive = parseGeneratedZip(new Uint8Array(await generated.blob.arrayBuffer()));
     return { generated, archive };
   }
@@ -722,6 +946,118 @@ describe('pack generation', () => {
     expect(archive['assets/minecraft/textures/blocks/stone.png']).toBeDefined();
     expect(archive['assets/minecraft/textures/block/stone.png']).toBeUndefined();
     expect(generated.filename).toBe(`Test_Pack-Java-${version}.zip`);
+  });
+
+  it('generates model-referenced mod textures', async () => {
+    const analysis = await analyze([
+      ...standardInstallation('1.21.1'),
+      twilightForestMod(),
+    ]);
+    const { archive: untransformed } = await generate(analysis, 'java');
+    expect(
+      untransformed['assets/twilightforest/textures/block/stone_pillar_side.png'],
+    ).toBeDefined();
+    expect(
+      untransformed['assets/twilightforest/textures/block/stone_pillar_end.png'],
+    ).toBeDefined();
+    expect(
+      untransformed['assets/twilightforest/models/block/bold_stone_pillar.json'],
+    ).toBeUndefined();
+    expect(
+      untransformed['assets/twilightforest/textures/block/hanzi_overlays/candelabra.png'],
+    ).toBeUndefined();
+    expect(
+      untransformed['assets/twilightforest/models/block/hanzi_overlays/candelabra.json'],
+    ).toBeUndefined();
+    expect(
+      untransformed['assets/hanzi_vanilla/textures/block/twilightforest/candelabra.png'],
+    ).toBeUndefined();
+    expect(
+      untransformed['assets/twilightforest/blockstates/candelabra.json'],
+    ).toBeUndefined();
+    const { archive } = await generate(analysis, 'java', {
+      ...SETTINGS,
+      transformBlocks: true,
+    });
+    expect(
+      archive['assets/twilightforest/textures/block/stone_pillar_side.png'],
+    ).toBeDefined();
+    expect(
+      archive['assets/twilightforest/textures/block/stone_pillar_end.png'],
+    ).toBeDefined();
+    expect(
+      archive['assets/twilightforest/textures/block/wood/planks_canopy_0.png'],
+    ).toBeDefined();
+    expect(
+      archive['assets/twilightforest/textures/block/cracked_castle_brick_stairs.png'],
+    ).toBeDefined();
+    expect(archive['assets/twilightforest/textures/block/candelabra.png']).toBeUndefined();
+    expect(
+      archive['assets/twilightforest/textures/block/hanzi_overlays/candelabra.png'],
+    ).toBeDefined();
+    expect(
+      archive['assets/twilightforest/textures/block/hanzi_overlays/canopy_banister.png'],
+    ).toBeDefined();
+    expect(
+      archive['assets/twilightforest/textures/block/hanzi_overlays/wrought_iron_fence.png'],
+    ).toBeDefined();
+    expect(
+      archive[
+        'assets/hanzi_vanilla/textures/block/twilightforest/wood/planks_canopy_0.png'
+      ],
+    ).toBeDefined();
+    expect(
+      archive['assets/hanzi_vanilla/textures/block/twilightforest/candelabra.png'],
+    ).toBeDefined();
+    expect(archive['assets/twilightforest/textures/block/canopy_window_pane_top.png']).toBeUndefined();
+    expect(archive['assets/twilightforest/textures/block/wrought_iron.png']).toBeUndefined();
+    expect(
+      archive['assets/twilightforest/models/block/hanzi_overlays/candelabra.json'],
+    ).toBeUndefined();
+    expect(
+      archive['assets/twilightforest/blockstates/candelabra.json'],
+    ).toBeUndefined();
+    const candelabraModel = parseJson(
+      archive['assets/twilightforest/models/block/candelabra.json'],
+    ) as {
+      textures?: Record<string, string>;
+      elements?: unknown[];
+      render_type?: string;
+    };
+    expect(candelabraModel.render_type).toBe('minecraft:cutout');
+    expect(candelabraModel.textures?.candelabra).toBe(
+      'hanzi_vanilla:block/twilightforest/candelabra',
+    );
+    expect(candelabraModel.textures?.hanzi_overlay).toBe(
+      'twilightforest:block/hanzi_overlays/candelabra',
+    );
+    expect(candelabraModel.elements).toHaveLength(3);
+    const banisterModel = parseJson(
+      archive['assets/twilightforest/models/block/canopy_banister.json'],
+    ) as {
+      textures?: Record<string, string>;
+      elements?: unknown[];
+    };
+    expect(banisterModel.textures?.texture).toBe(
+      'hanzi_vanilla:block/twilightforest/wood/planks_canopy_0',
+    );
+    expect(banisterModel.textures?.hanzi_overlay).toBe(
+      'twilightforest:block/hanzi_overlays/canopy_banister',
+    );
+    expect(banisterModel.elements).toHaveLength(3);
+    expect(
+      archive['assets/twilightforest/blockstates/canopy_banister.json'],
+    ).toBeUndefined();
+    const wroughtIronOriginal = parseJson(
+      archive['assets/twilightforest/models/block/wrought_iron_fence_post.json'],
+    ) as { textures?: Record<string, string> };
+    expect(wroughtIronOriginal.textures?.all).toBe(
+      'hanzi_vanilla:block/twilightforest/wrought_iron',
+    );
+    const wroughtIronState = parseJson(
+      archive['assets/twilightforest/blockstates/wrought_iron_fence.json'],
+    ) as { multipart?: Array<{ apply?: unknown }> };
+    expect(wroughtIronState.multipart?.length).toBe(2);
   });
 
   it('generates modern format fields for future versions and snapshots', async () => {

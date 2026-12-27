@@ -62,19 +62,58 @@ export function getPngDimensions(bytes: Uint8Array): { width: number; height: nu
   return { width, height };
 }
 
-export function resolveTextureSize(bytes: Uint8Array, requestedSize: number): number {
+export interface TextureFrameLayout {
+  width: number;
+  height: number;
+  frameWidth: number;
+  frameHeight: number;
+  frames: number;
+}
+
+export function getTextureFrameLayout(bytes: Uint8Array): TextureFrameLayout {
   const dimensions = getPngDimensions(bytes);
-  const inputSize = dimensions ? Math.max(dimensions.width, dimensions.height) : 0;
+  if (!dimensions) {
+    return { width: 0, height: 0, frameWidth: 0, frameHeight: 0, frames: 1 };
+  }
+  if (dimensions.height > dimensions.width && dimensions.height % dimensions.width === 0) {
+    return {
+      width: dimensions.width,
+      height: dimensions.height,
+      frameWidth: dimensions.width,
+      frameHeight: dimensions.width,
+      frames: dimensions.height / dimensions.width,
+    };
+  }
+  return {
+    width: dimensions.width,
+    height: dimensions.height,
+    frameWidth: dimensions.width,
+    frameHeight: dimensions.height,
+    frames: 1,
+  };
+}
+
+export function resolveTextureSize(bytes: Uint8Array, requestedSize: number): number {
+  const layout = getTextureFrameLayout(bytes);
+  const inputSize = Math.max(layout.frameWidth, layout.frameHeight);
   return Math.max(8, Math.round(requestedSize), inputSize);
 }
 
 export function createCanvas(size: number, offscreen: boolean): RenderCanvas {
+  return createCanvasWithSize(size, size, offscreen);
+}
+
+function createCanvasWithSize(
+  width: number,
+  height: number,
+  offscreen: boolean,
+): RenderCanvas {
   if (offscreen && typeof OffscreenCanvas !== 'undefined') {
-    return new OffscreenCanvas(size, size);
+    return new OffscreenCanvas(width, height);
   }
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = width;
+  canvas.height = height;
   return canvas;
 }
 
@@ -136,18 +175,19 @@ function isBackgroundLight(background: CanvasImageSource): boolean {
 function fitHanziFont(
   context: CanvasRenderingContext2D,
   hanzi: string,
-  size: number,
+  width: number,
+  height: number,
   withPronunciation: boolean,
   maxFontSize: number,
 ): number {
-  const cap = maxFontSize > 0 ? Math.floor(maxFontSize) : Math.floor(size);
-  let fontSize = Math.max(4, Math.min(Math.floor(size), cap));
+  const cap = maxFontSize > 0 ? Math.floor(maxFontSize) : Math.floor(Math.min(width, height));
+  let fontSize = Math.max(4, Math.min(Math.floor(Math.min(width, height)), cap));
   for (;;) {
     context.font = `700 ${fontSize}px ${FONT_STACK}`;
     const metrics = context.measureText(hanzi);
-    const height = fontSize * 1.15;
+    const lineHeight = fontSize * 1.15;
     const lineCount = withPronunciation ? 2 : 1;
-    if (fontSize <= 4 || (height * lineCount <= size && metrics.width <= size)) {
+    if (fontSize <= 4 || (lineHeight * lineCount <= height && metrics.width <= width)) {
       return fontSize;
     }
     fontSize--;
@@ -157,7 +197,8 @@ function fitHanziFont(
 function fitPinyinFont(
   context: CanvasRenderingContext2D,
   pinyin: string,
-  size: number,
+  width: number,
+  height: number,
   hanziFontSize: number,
   maxFontSize: number,
 ): number {
@@ -166,12 +207,17 @@ function fitPinyinFont(
   for (;;) {
     context.font = `400 ${fontSize}px ${FONT_STACK}`;
     const metrics = context.measureText(pinyin);
-    const height = fontSize * 1.15;
-    if (fontSize <= 3 || (height * 2 <= size && metrics.width <= size)) {
+    const lineHeight = fontSize * 1.15;
+    if (fontSize <= 3 || (lineHeight * 2 <= height && metrics.width <= width)) {
       return fontSize;
     }
     fontSize--;
   }
+}
+
+export interface TextPadding {
+  horizontal: number;
+  vertical: number;
 }
 
 export function renderBlockCanvas(
@@ -181,53 +227,109 @@ export function renderBlockCanvas(
   settings: Settings,
   offscreen = true,
   outputSize?: number,
+  padding: number | TextPadding = 0,
+  textOnly = false,
+  layout?: TextureFrameLayout,
 ): RenderCanvas {
   const size = Math.max(8, Math.round(outputSize ?? settings.textureSize));
-  const canvas = createCanvas(size, offscreen);
+  const frameCount = layout && layout.frames > 1 ? layout.frames : 1;
+  const canvas = createCanvasWithSize(size, size * frameCount, offscreen);
   const context = canvas.getContext('2d') as unknown as CanvasRenderingContext2D;
 
-  context.clearRect(0, 0, size, size);
+  context.clearRect(0, 0, size, size * frameCount);
   let useWhiteText = true;
 
-  if (settings.keepTextures && background) {
-    context.imageSmoothingEnabled = false;
-    context.drawImage(background, 0, 0, size, size);
+  if (textOnly) {
+    useWhiteText = true;
+  } else if (settings.keepTextures && background) {
     useWhiteText = !isBackgroundLight(background);
-  } else {
-    context.fillStyle = '#000000';
-    context.fillRect(0, 0, size, size);
   }
 
   const opacity = Math.max(0, Math.min(1, settings.textOpacity));
-  context.fillStyle = useWhiteText
+  const textColor = useWhiteText
     ? `rgba(255, 255, 255, ${opacity})`
     : `rgba(0, 0, 0, ${opacity})`;
   context.textAlign = 'center';
   context.textBaseline = 'middle';
 
+  const horizontalPadding =
+    typeof padding === 'number' ? padding : padding.horizontal;
+  const verticalPadding =
+    typeof padding === 'number' ? padding : padding.vertical;
+  const paddingXPixels = Math.round(
+    size * Math.max(0, Math.min(0.45, horizontalPadding)),
+  );
+  const paddingYPixels = Math.round(
+    size * Math.max(0, Math.min(0.45, verticalPadding)),
+  );
+  const innerWidth = Math.max(4, size - paddingXPixels * 2);
+  const innerHeight = Math.max(4, size - paddingYPixels * 2);
   const hasPronunciation = pinyin !== null && pinyin.length > 0;
   const hanziFontSize = fitHanziFont(
     context,
     hanzi,
-    size,
+    innerWidth,
+    innerHeight,
     hasPronunciation,
     settings.maxFontSize,
   );
-  if (hasPronunciation && pinyin !== null) {
-    const pinyinFontSize = fitPinyinFont(
-      context,
-      pinyin,
-      size,
-      hanziFontSize,
-      settings.maxFontSize,
-    );
-    context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
-    context.fillText(hanzi, size / 2, size * 0.75);
-    context.font = `400 ${pinyinFontSize}px ${FONT_STACK}`;
-    context.fillText(pinyin, size / 2, size * 0.25);
-  } else {
-    context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
-    context.fillText(hanzi, size / 2, size / 2);
+  const pinyinFontSize =
+    hasPronunciation && pinyin !== null
+      ? fitPinyinFont(
+          context,
+          pinyin,
+          innerWidth,
+          innerHeight,
+          hanziFontSize,
+          settings.maxFontSize,
+        )
+      : 0;
+  const draw = (text: string, x: number, y: number, fontSize: number) => {
+    if (textOnly && typeof context.strokeText === 'function') {
+      context.strokeStyle = 'rgba(0, 0, 0, 0.8)';
+      context.lineWidth = Math.max(1, fontSize * 0.08);
+      context.lineJoin = 'round';
+      context.strokeText(text, x, y);
+    }
+    context.fillText(text, x, y);
+  };
+  for (let frame = 0; frame < frameCount; frame++) {
+    const top = frame * size;
+    if (!textOnly) {
+      if (settings.keepTextures && background) {
+        context.imageSmoothingEnabled = false;
+        if (frameCount > 1 && layout) {
+          context.drawImage(
+            background,
+            0,
+            frame * layout.frameHeight,
+            layout.frameWidth,
+            layout.frameHeight,
+            0,
+            top,
+            size,
+            size,
+          );
+        } else {
+          context.drawImage(background, 0, top, size, size);
+        }
+      } else {
+        context.fillStyle = '#000000';
+        context.fillRect(0, top, size, size);
+      }
+    }
+    context.fillStyle = textColor;
+    const centerX = size / 2;
+    const centerY = top + size / 2;
+    if (hasPronunciation && pinyin !== null) {
+      context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
+      draw(hanzi, centerX, centerY + innerHeight / 4, hanziFontSize);
+      context.font = `400 ${pinyinFontSize}px ${FONT_STACK}`;
+      draw(pinyin, centerX, centerY - innerHeight / 4, pinyinFontSize);
+    } else {
+      context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
+      draw(hanzi, centerX, centerY, hanziFontSize);
+    }
   }
 
   return canvas;

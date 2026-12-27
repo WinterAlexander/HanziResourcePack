@@ -9,6 +9,7 @@ import {
   decodeImage,
   disposeImage,
   ensureFonts,
+  getTextureFrameLayout,
   renderBlockCanvas,
   resolveTextureSize,
 } from './render';
@@ -58,6 +59,8 @@ const elements = {
   chineseScript: byId<HTMLSelectElement>('chinese-script'),
   pronunciation: byId<HTMLSelectElement>('pronunciation'),
   hardMode: byId<HTMLInputElement>('hard-mode'),
+  transformBlocksField: byId<HTMLElement>('transform-blocks-field'),
+  transformBlocks: byId<HTMLInputElement>('transform-blocks'),
   textureSize: byId<HTMLInputElement>('texture-size'),
   maxFontSize: byId<HTMLInputElement>('max-font-size'),
   textOpacity: byId<HTMLInputElement>('text-opacity'),
@@ -447,6 +450,7 @@ function getSettings(): Settings {
     maxFontSize:
       Number.isFinite(maxFont) && maxFont > 0 ? clamp(Math.round(maxFont), 4, 2048) : 0,
     textOpacity: Number.isFinite(opacity) ? clamp(opacity / 100, 0, 1) : 1,
+    transformBlocks: elements.transformBlocks.checked,
   };
 }
 
@@ -507,9 +511,14 @@ function selectedBedrockVersionInfo(): BedrockVersionInfo | undefined {
 
 function renderInstallation(): void {
   const hasSelection = sourceFiles.length > 0;
+  const isBedrock =
+    installationBedrockVersions.length > 0 ||
+    installationHasBedrock ||
+    installationIsBedrockFolder;
   elements.pickerGuide.hidden = hasSelection;
   elements.dropzone.hidden = hasSelection;
   elements.installation.hidden = !hasSelection;
+  elements.transformBlocksField.hidden = hasSelection && isBedrock;
   const hasVersionOptions =
     installationVersions.length > 0 || installationBedrockVersions.length > 0;
   const hasSelectedVersion =
@@ -525,10 +534,6 @@ function renderInstallation(): void {
     elements.installationName.textContent = '';
     return;
   }
-  const isBedrock =
-    installationBedrockVersions.length > 0 ||
-    installationHasBedrock ||
-    installationIsBedrockFolder;
   if (isBedrock) {
     const selected = selectedBedrockVersionInfo();
     elements.installationName.textContent = selected
@@ -843,6 +848,14 @@ function renderPreviews(): void {
     const pronunciation = toPronunciation(hanzi, settings.pronunciation);
     const background = settings.keepTextures ? item.background : null;
     const outputSize = resolveTextureSize(item.block.textureBytes, settings.textureSize);
+    const layout = getTextureFrameLayout(item.block.textureBytes);
+    const textPadding =
+      item.block.textPaddingX !== undefined || item.block.textPaddingY !== undefined
+        ? {
+            horizontal: item.block.textPaddingX ?? 0,
+            vertical: item.block.textPaddingY ?? 0,
+          }
+        : (item.block.textPadding ?? 0);
     const canvas = renderBlockCanvas(
       hanzi,
       pronunciation,
@@ -850,6 +863,9 @@ function renderPreviews(): void {
       settings,
       false,
       outputSize,
+      textPadding,
+      false,
+      layout,
     ) as HTMLCanvasElement;
     canvas.title = hanzi;
     item.canvasWrap.replaceChildren(canvas);

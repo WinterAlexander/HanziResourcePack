@@ -2,6 +2,8 @@ import type { ChineseScript } from './types';
 
 const JAVA_TEXTURE = /(?:^|\/)assets\/([^/]+)\/textures\/blocks?\/(.+)\.png$/i;
 const JAVA_LANG = /(?:^|\/)assets\/([^/]+)\/lang\/zh_(cn|tw)\.(?:json|lang)$/i;
+const JAVA_BLOCKSTATE = /(?:^|\/)assets\/([^/]+)\/blockstates\/(.+)\.json$/i;
+const JAVA_MODEL = /(?:^|\/)assets\/([^/]+)\/models\/(.+)\.json$/i;
 const BEDROCK_TEXTURE = /(?:^|\/)textures\/blocks\/(.+)\.png$/i;
 const BEDROCK_BLOCKS_BRARCHIVE =
   /(?:^|\/)__brarchive\/textures\/blocks(?:\/[^/]+)*\.brarchive$/i;
@@ -167,6 +169,14 @@ export function isJavaLangPath(path: string): boolean {
   return JAVA_LANG.test(path);
 }
 
+export function isJavaBlockstatePath(path: string): boolean {
+  return JAVA_BLOCKSTATE.test(path);
+}
+
+export function isJavaModelPath(path: string): boolean {
+  return JAVA_MODEL.test(path);
+}
+
 export function isBedrockTexturePath(path: string): boolean {
   return !/(?:^|\/)assets\//i.test(path) && BEDROCK_TEXTURE.test(path);
 }
@@ -176,7 +186,14 @@ export function isBedrockLangPath(path: string): boolean {
 }
 
 export function isRelevantAssetPath(path: string): boolean {
-  return isJavaTexturePath(path) || isJavaLangPath(path) || isBedrockTexturePath(path) || isBedrockLangPath(path);
+  return (
+    isJavaTexturePath(path) ||
+    isJavaLangPath(path) ||
+    isJavaBlockstatePath(path) ||
+    isJavaModelPath(path) ||
+    isBedrockTexturePath(path) ||
+    isBedrockLangPath(path)
+  );
 }
 
 export function isVersionJsonPath(path: string): boolean {
@@ -251,6 +268,272 @@ export function matchJavaLang(path: string): { namespace: string; script: Chines
     namespace: match[1].toLowerCase(),
     script: match[2].toLowerCase() === 'tw' ? 'traditional' : 'simplified',
   };
+}
+
+export function matchJavaBlockstate(
+  path: string,
+): { namespace: string; id: string } | null {
+  const match = path.match(JAVA_BLOCKSTATE);
+  if (!match) {
+    return null;
+  }
+  return { namespace: match[1].toLowerCase(), id: match[2] };
+}
+
+export function matchJavaModel(
+  path: string,
+): { namespace: string; relativePath: string } | null {
+  const match = path.match(JAVA_MODEL);
+  if (!match) {
+    return null;
+  }
+  return { namespace: match[1].toLowerCase(), relativePath: match[2] };
+}
+
+export interface ResourceLocation {
+  namespace: string;
+  path: string;
+}
+
+export interface JavaModelElement {
+  from: [number, number, number];
+  to: [number, number, number];
+  faces: string[];
+  faceUvs?: Record<string, [number, number, number, number]>;
+  faceTextures?: Record<string, string>;
+}
+
+export interface JavaModelDefinition {
+  parent?: ResourceLocation;
+  textures: Record<string, string>;
+  elements?: JavaModelElement[];
+  loader?: string;
+  renderType?: string;
+}
+
+export interface JavaBlockstateDefinition {
+  models: ResourceLocation[];
+  multipart: boolean;
+}
+
+export function parseResourceLocation(value: string): ResourceLocation | null {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const colon = trimmed.indexOf(':');
+  if (colon < 0) {
+    return { namespace: 'minecraft', path: trimmed };
+  }
+  const namespace = trimmed.slice(0, colon).toLowerCase();
+  const path = trimmed.slice(colon + 1);
+  if (!namespace || !path) {
+    return null;
+  }
+  return { namespace, path };
+}
+
+export function parseJavaBlockstate(text: string): JavaBlockstateDefinition {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch {
+    return { models: [], multipart: false };
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { models: [], multipart: false };
+  }
+  const models: ResourceLocation[] = [];
+  const seen = new Set<string>();
+  const addModel = (value: unknown) => {
+    if (typeof value !== 'string') {
+      return;
+    }
+    const location = parseResourceLocation(value);
+    if (!location) {
+      return;
+    }
+    const key = `${location.namespace}:${location.path}`;
+    if (seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    models.push(location);
+  };
+  const addVariant = (value: unknown) => {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        addVariant(item);
+      }
+      return;
+    }
+    if (!value || typeof value !== 'object') {
+      return;
+    }
+    addModel((value as { model?: unknown }).model);
+  };
+  const record = parsed as {
+    variants?: unknown;
+    multipart?: unknown;
+  };
+  if (record.variants && typeof record.variants === 'object' && !Array.isArray(record.variants)) {
+    for (const variant of Object.values(record.variants as Record<string, unknown>)) {
+      addVariant(variant);
+    }
+  }
+  const multipart = Array.isArray(record.multipart);
+  if (multipart) {
+    for (const part of record.multipart as unknown[]) {
+      if (part && typeof part === 'object') {
+        addVariant((part as { apply?: unknown }).apply);
+      }
+    }
+  }
+  return { models, multipart };
+}
+
+export function parseJavaBlockstateModels(text: string): ResourceLocation[] {
+  return parseJavaBlockstate(text).models;
+}
+
+function parseElements(value: unknown): JavaModelElement[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const elements: JavaModelElement[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      continue;
+    }
+    const record = item as { from?: unknown; to?: unknown; faces?: unknown };
+    if (!Array.isArray(record.from) || !Array.isArray(record.to)) {
+      continue;
+    }
+    const from = record.from.slice(0, 3).map(numericValue);
+    const to = record.to.slice(0, 3).map(numericValue);
+    if (
+      from.length < 3 ||
+      to.length < 3 ||
+      from.some((entry) => entry === undefined) ||
+      to.some((entry) => entry === undefined)
+    ) {
+      continue;
+    }
+    const faces: string[] = [];
+    const faceUvs: Record<string, [number, number, number, number]> = {};
+    const faceTextures: Record<string, string> = {};
+    if (record.faces && typeof record.faces === 'object' && !Array.isArray(record.faces)) {
+      for (const [name, value] of Object.entries(record.faces as Record<string, unknown>)) {
+        faces.push(name);
+        if (!value || typeof value !== 'object' || Array.isArray(value)) {
+          continue;
+        }
+        const face = value as { uv?: unknown; texture?: unknown };
+        if (typeof face.texture === 'string') {
+          faceTextures[name] = face.texture;
+        }
+        if (Array.isArray(face.uv) && face.uv.length >= 4) {
+          const uv = face.uv.slice(0, 4).map(numericValue);
+          if (uv.every((entry) => entry !== undefined)) {
+            faceUvs[name] = [
+              uv[0] ?? 0,
+              uv[1] ?? 0,
+              uv[2] ?? 16,
+              uv[3] ?? 16,
+            ];
+          }
+        }
+      }
+    }
+    const element: JavaModelElement = {
+      from: [from[0] ?? 0, from[1] ?? 0, from[2] ?? 0],
+      to: [to[0] ?? 0, to[1] ?? 0, to[2] ?? 0],
+      faces,
+    };
+    if (Object.keys(faceUvs).length > 0) {
+      element.faceUvs = faceUvs;
+    }
+    if (Object.keys(faceTextures).length > 0) {
+      element.faceTextures = faceTextures;
+    }
+    elements.push(element);
+  }
+  return elements;
+}
+
+export function parseJavaModel(text: string): JavaModelDefinition | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null;
+  }
+  const record = parsed as {
+    parent?: unknown;
+    textures?: unknown;
+    elements?: unknown;
+    loader?: unknown;
+    render_type?: unknown;
+  };
+  const model: JavaModelDefinition = { textures: {} };
+  if (typeof record.parent === 'string') {
+    const parent = parseResourceLocation(record.parent);
+    if (parent) {
+      model.parent = parent;
+    }
+  }
+  if (typeof record.loader === 'string') {
+    model.loader = record.loader;
+  }
+  if (typeof record.render_type === 'string') {
+    model.renderType = record.render_type;
+  }
+  const elements = parseElements(record.elements);
+  if (elements !== undefined) {
+    model.elements = elements;
+  }
+  if (
+    record.textures &&
+    typeof record.textures === 'object' &&
+    !Array.isArray(record.textures)
+  ) {
+    for (const [name, value] of Object.entries(record.textures as Record<string, unknown>)) {
+      if (typeof value === 'string') {
+        model.textures[name] = value;
+      }
+    }
+  }
+  return model;
+}
+
+export function parseModelTexturePath(
+  value: string,
+): { namespace: string; relativePath: string } | null {
+  if (value.startsWith('#')) {
+    return null;
+  }
+  const location = parseResourceLocation(value);
+  if (!location) {
+    return null;
+  }
+  let path = location.path.replace(/^\/+|\/+$/g, '');
+  if (path.startsWith('textures/')) {
+    path = path.slice('textures/'.length);
+  }
+  if (path.startsWith('block/')) {
+    path = path.slice('block/'.length);
+  } else if (path.startsWith('blocks/')) {
+    path = path.slice('blocks/'.length);
+  } else {
+    return null;
+  }
+  if (!path) {
+    return null;
+  }
+  return { namespace: location.namespace, relativePath: path };
 }
 
 export function matchBedrockLang(path: string): ChineseScript | null {

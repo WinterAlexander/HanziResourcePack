@@ -18,6 +18,7 @@ const SETTINGS: Settings = {
   textureSize: 64,
   maxFontSize: 0,
   textOpacity: 1,
+  transformBlocks: false,
 };
 
 function lazySource(root: string, absolutePath: string): SourceFile {
@@ -206,6 +207,58 @@ describe.skipIf(!hasRealPrism)('real Prism Launcher installation', () => {
       expect(result.editions.java?.packFormat).toBe(34);
       expect(result.editions.java?.blocks.length).toBeGreaterThan(0);
       expect(result.editions.java?.namespaces).toContain('twilightforest');
+      const blocks = new Map(
+        (result.editions.java?.blocks ?? []).map((block) => [block.relativePath, block]),
+      );
+      const overlays = new Map(
+        (result.editions.java?.overlayBlocks ?? []).map((block) => [
+          block.relativePath,
+          block,
+        ]),
+      );
+      expect(blocks.get('stone_pillar_side')?.hanzi).toBe('粗石柱');
+      expect(blocks.get('stone_pillar_end')?.hanzi).toBe('粗石柱');
+      expect(blocks.get('wood/planks_canopy_0')?.hanzi).toBe('苍穹木板');
+      expect(blocks.get('twisted_stone_pillar')?.textPaddingX).toBeGreaterThanOrEqual(0.12);
+      expect(blocks.get('cracked_castle_brick_stairs')?.textPadding).toBeGreaterThan(0);
+      expect(blocks.get('glass')?.textPadding).toBeUndefined();
+      expect(blocks.has('glass_pane_top')).toBe(false);
+      expect(overlays.get('hanzi_overlays/canopy_banister')?.hanzi).toBe('苍穹木栏杆');
+      expect(overlays.get('hanzi_overlays/canopy_fence')?.hanzi).toBe('苍穹木栅栏');
+      expect(overlays.get('hanzi_overlays/wrought_iron_fence')?.hanzi).toBe('锻铁栅栏');
+      expect(overlays.get('hanzi_overlays/white_candle')?.hanzi).toBe('白色蜡烛');
+      expect(overlays.get('hanzi_overlays/chain')?.hanzi).toBe('锁链');
+      expect(overlays.get('hanzi_overlays/canopy_banister')?.textOnly).toBe(true);
+      expect(
+        result.editions.java?.textureCopies?.some(
+          (copy) =>
+            copy.namespace === 'twilightforest' &&
+            copy.relativePath === 'wood/planks_canopy_0',
+        ),
+      ).toBe(true);
+      expect(
+        result.editions.java?.blockstateOverrides?.some(
+          (override) =>
+            override.namespace === 'twilightforest' &&
+            override.id === 'wrought_iron_fence',
+        ),
+      ).toBe(true);
+      expect(
+        result.editions.java?.blockstateOverrides?.some(
+          (override) =>
+            override.id === 'candle' ||
+            override.id === 'white_candle' ||
+            override.id === 'candelabra' ||
+            override.id === 'ominous_candle',
+        ),
+      ).toBe(false);
+      expect(
+        result.editions.java?.modelOverrides?.some(
+          (override) =>
+            override.namespace === 'minecraft' &&
+            override.relativePath === 'block/candle_one_candle',
+        ),
+      ).toBe(true);
     },
     120000,
   );
