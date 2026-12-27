@@ -136,18 +136,19 @@ function isBackgroundLight(background: CanvasImageSource): boolean {
 function fitHanziFont(
   context: CanvasRenderingContext2D,
   hanzi: string,
-  size: number,
+  width: number,
+  height: number,
   withPronunciation: boolean,
   maxFontSize: number,
 ): number {
-  const cap = maxFontSize > 0 ? Math.floor(maxFontSize) : Math.floor(size);
-  let fontSize = Math.max(4, Math.min(Math.floor(size), cap));
+  const cap = maxFontSize > 0 ? Math.floor(maxFontSize) : Math.floor(Math.min(width, height));
+  let fontSize = Math.max(4, Math.min(Math.floor(Math.min(width, height)), cap));
   for (;;) {
     context.font = `700 ${fontSize}px ${FONT_STACK}`;
     const metrics = context.measureText(hanzi);
-    const height = fontSize * 1.15;
+    const lineHeight = fontSize * 1.15;
     const lineCount = withPronunciation ? 2 : 1;
-    if (fontSize <= 4 || (height * lineCount <= size && metrics.width <= size)) {
+    if (fontSize <= 4 || (lineHeight * lineCount <= height && metrics.width <= width)) {
       return fontSize;
     }
     fontSize--;
@@ -157,7 +158,8 @@ function fitHanziFont(
 function fitPinyinFont(
   context: CanvasRenderingContext2D,
   pinyin: string,
-  size: number,
+  width: number,
+  height: number,
   hanziFontSize: number,
   maxFontSize: number,
 ): number {
@@ -166,12 +168,17 @@ function fitPinyinFont(
   for (;;) {
     context.font = `400 ${fontSize}px ${FONT_STACK}`;
     const metrics = context.measureText(pinyin);
-    const height = fontSize * 1.15;
-    if (fontSize <= 3 || (height * 2 <= size && metrics.width <= size)) {
+    const lineHeight = fontSize * 1.15;
+    if (fontSize <= 3 || (lineHeight * 2 <= height && metrics.width <= width)) {
       return fontSize;
     }
     fontSize--;
   }
+}
+
+export interface TextPadding {
+  horizontal: number;
+  vertical: number;
 }
 
 export function renderBlockCanvas(
@@ -181,7 +188,7 @@ export function renderBlockCanvas(
   settings: Settings,
   offscreen = true,
   outputSize?: number,
-  padding = 0,
+  padding: number | TextPadding = 0,
   textOnly = false,
 ): RenderCanvas {
   const size = Math.max(8, Math.round(outputSize ?? settings.textureSize));
@@ -209,13 +216,24 @@ export function renderBlockCanvas(
   context.textAlign = 'center';
   context.textBaseline = 'middle';
 
-  const paddingPixels = Math.round(size * Math.max(0, Math.min(0.25, padding)));
-  const innerSize = Math.max(4, size - paddingPixels * 2);
+  const horizontalPadding =
+    typeof padding === 'number' ? padding : padding.horizontal;
+  const verticalPadding =
+    typeof padding === 'number' ? padding : padding.vertical;
+  const paddingXPixels = Math.round(
+    size * Math.max(0, Math.min(0.45, horizontalPadding)),
+  );
+  const paddingYPixels = Math.round(
+    size * Math.max(0, Math.min(0.45, verticalPadding)),
+  );
+  const innerWidth = Math.max(4, size - paddingXPixels * 2);
+  const innerHeight = Math.max(4, size - paddingYPixels * 2);
   const hasPronunciation = pinyin !== null && pinyin.length > 0;
   const hanziFontSize = fitHanziFont(
     context,
     hanzi,
-    innerSize,
+    innerWidth,
+    innerHeight,
     hasPronunciation,
     settings.maxFontSize,
   );
@@ -232,14 +250,15 @@ export function renderBlockCanvas(
     const pinyinFontSize = fitPinyinFont(
       context,
       pinyin,
-      innerSize,
+      innerWidth,
+      innerHeight,
       hanziFontSize,
       settings.maxFontSize,
     );
     context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
-    draw(hanzi, size / 2, size / 2 + innerSize / 4, hanziFontSize);
+    draw(hanzi, size / 2, size / 2 + innerHeight / 4, hanziFontSize);
     context.font = `400 ${pinyinFontSize}px ${FONT_STACK}`;
-    draw(pinyin, size / 2, size / 2 - innerSize / 4, pinyinFontSize);
+    draw(pinyin, size / 2, size / 2 - innerHeight / 4, pinyinFontSize);
   } else {
     context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
     draw(hanzi, size / 2, size / 2, hanziFontSize);

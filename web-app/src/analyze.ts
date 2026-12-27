@@ -65,10 +65,21 @@ interface JavaTextureUsage {
   classes: Set<JavaModelClass>;
 }
 
+interface JavaFaceSample {
+  area: number;
+  uv: [number, number, number, number];
+}
+
+interface JavaTexturePadding {
+  horizontal: number;
+  vertical: number;
+}
+
 interface JavaAssetIndex {
   textureBlocks: Map<string, JavaBlockReference[]>;
   textureUsages: Map<string, JavaTextureUsage>;
   modelUsages: Map<string, JavaModelUsage>;
+  texturePadding: Map<string, JavaTexturePadding>;
 }
 
 interface JavaTextureRenderMode {
@@ -1192,6 +1203,55 @@ function modelPathTokens(location: ResourceLocation): Set<string> {
   );
 }
 
+function collectJavaModelFaceSamples(
+  ctx: Context,
+  location: ResourceLocation,
+): Map<string, JavaFaceSample[]> {
+  const result = new Map<string, JavaFaceSample[]>();
+  const geometry = resolveJavaModelGeometry(ctx, location);
+  const elements = geometry.elements ?? [];
+  if (elements.length === 0) {
+    return result;
+  }
+  const modelTextures = resolveJavaModelTextures(ctx, location);
+  for (const element of elements) {
+    const width = Math.abs(element.to[0] - element.from[0]);
+    const height = Math.abs(element.to[1] - element.from[1]);
+    const depth = Math.abs(element.to[2] - element.from[2]);
+    for (const faceName of element.faces) {
+      let area = 0;
+      if (faceName === 'north' || faceName === 'south') {
+        area = width * height;
+      } else if (faceName === 'east' || faceName === 'west') {
+        area = depth * height;
+      } else if (faceName === 'up' || faceName === 'down') {
+        area = width * depth;
+      }
+      const rawTexture = element.faceTextures?.[faceName];
+      if (!rawTexture) {
+        continue;
+      }
+      const resolved = resolveJavaTextureReference(modelTextures, rawTexture);
+      if (!resolved) {
+        continue;
+      }
+      const texture = parse.parseModelTexturePath(resolved);
+      if (!texture) {
+        continue;
+      }
+      const textureKey = `${texture.namespace}:${texture.relativePath}`;
+      const uv = element.faceUvs?.[faceName] ?? [0, 0, 16, 16];
+      let samples = result.get(textureKey);
+      if (!samples) {
+        samples = [];
+        result.set(textureKey, samples);
+      }
+      samples.push({ area, uv });
+    }
+  }
+  return result;
+}
+
 function buildJavaAssetIndex(ctx: Context): JavaAssetIndex {
   if (ctx.javaAssetIndex) {
     return ctx.javaAssetIndex;
@@ -1200,6 +1260,8 @@ function buildJavaAssetIndex(ctx: Context): JavaAssetIndex {
   const textureUsages = new Map<string, JavaTextureUsage>();
   const modelUsages = new Map<string, JavaModelUsage>();
   const geometryClasses = new Map<string, JavaModelClass>();
+  const processedFaceModels = new Set<string>();
+  const textureFaceSamples = new Map<string, JavaFaceSample[]>();
   for (const blockstate of ctx.javaBlockstates.values()) {
     const blockKey = `${blockstate.namespace}:${blockstate.id}`;
     const paneBlockstate = blockstate.id
@@ -1223,6 +1285,17 @@ function buildJavaAssetIndex(ctx: Context): JavaAssetIndex {
       }
       if (textureKeys.size === 0) {
         continue;
+      }
+      if (!processedFaceModels.has(modelKey)) {
+        processedFaceModels.add(modelKey);
+        for (const [textureKey, samples] of collectJavaModelFaceSamples(ctx, modelLocation)) {
+          let existing = textureFaceSamples.get(textureKey);
+          if (!existing) {
+            existing = [];
+            textureFaceSamples.set(textureKey, existing);
+          }
+          existing.push(...samples);
+        }
       }
       let modelClass = geometryClasses.get(modelKey);
       if (!modelClass) {
@@ -1282,7 +1355,42 @@ function buildJavaAssetIndex(ctx: Context): JavaAssetIndex {
       ),
     );
   }
-  ctx.javaAssetIndex = { textureBlocks, textureUsages, modelUsages };
+  const texturePadding = new Map<string, JavaTexturePadding>();
+  for (const [textureKey, samples] of textureFaceSamples) {
+    if (samples.length === 0) {
+      continue;
+    }
+    const maxArea = samples.reduce((maximum, sample) => Math.max(maximum, sample.area), 0);
+    if (maxArea <= 0) {
+      continue;
+    }
+    const threshold = maxArea * 0.5;
+    let minU = Infinity;
+    let minV = Infinity;
+    let maxU = -Infinity;
+    let maxV = -Infinity;
+    let found = false;
+    for (const sample of samples) {
+      if (sample.area < threshold) {
+        continue;
+      }
+      const [u1, v1, u2, v2] = sample.uv;
+      minU = Math.min(minU, u1, u2);
+      maxU = Math.max(maxU, u1, u2);
+      minV = Math.min(minV, v1, v2);
+      maxV = Math.max(maxV, v1, v2);
+      found = true;
+    }
+    if (!found) {
+      continue;
+    }
+    const horizontal = Math.max(0, minU / 16, (16 - maxU) / 16);
+    const vertical = Math.max(0, minV / 16, (16 - maxV) / 16);
+    if (horizontal > 0 || vertical > 0) {
+      texturePadding.set(textureKey, { horizontal, vertical });
+    }
+  }
+  ctx.javaAssetIndex = { textureBlocks, textureUsages, modelUsages, texturePadding };
   return ctx.javaAssetIndex;
 }
 
@@ -1537,6 +1645,13 @@ function buildBlocks(
       const baseName = record.relativePath.includes('/')
         ? record.relativePath.slice(record.relativePath.lastIndexOf('/') + 1)
         : record.relativePath;
+      const basePadding = mode.padding ? PARTIAL_BLOCK_PADDING : 0;
+      const uvPadding = index.texturePadding.get(
+        `${record.namespace}:${record.relativePath}`,
+      );
+      const paddingX = Math.max(basePadding, uvPadding?.horizontal ?? 0);
+      const paddingY = Math.max(basePadding, uvPadding?.vertical ?? 0);
+      const textPadding = Math.max(paddingX, paddingY);
       blocks.push({
         key: `java:${record.namespace}:${record.relativePath}`,
         edition: 'java',
@@ -1546,7 +1661,9 @@ function buildBlocks(
         hanzi: simplified ?? traditional ?? '',
         hanziTraditional: traditional ?? simplified ?? '',
         textureBytes: record.bytes,
-        textPadding: mode.padding ? PARTIAL_BLOCK_PADDING : undefined,
+        textPadding: textPadding > 0 ? textPadding : undefined,
+        textPaddingX: paddingX > 0 ? paddingX : undefined,
+        textPaddingY: paddingY > 0 ? paddingY : undefined,
       });
     }
     if (canOverrideModels) {

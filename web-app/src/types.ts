@@ -25,6 +25,8 @@ export interface BlockEntry {
   textureBytes: Uint8Array;
   tintMask?: TextureTintMask;
   textPadding?: number;
+  textPaddingX?: number;
+  textPaddingY?: number;
   textOnly?: boolean;
 }
 

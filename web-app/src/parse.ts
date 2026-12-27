@@ -299,6 +299,8 @@ export interface JavaModelElement {
   from: [number, number, number];
   to: [number, number, number];
   faces: string[];
+  faceUvs?: Record<string, [number, number, number, number]>;
+  faceTextures?: Record<string, string>;
 }
 
 export interface JavaModelDefinition {
@@ -417,15 +419,44 @@ function parseElements(value: unknown): JavaModelElement[] | undefined {
     ) {
       continue;
     }
-    const faces =
-      record.faces && typeof record.faces === 'object' && !Array.isArray(record.faces)
-        ? Object.keys(record.faces as Record<string, unknown>)
-        : [];
-    elements.push({
+    const faces: string[] = [];
+    const faceUvs: Record<string, [number, number, number, number]> = {};
+    const faceTextures: Record<string, string> = {};
+    if (record.faces && typeof record.faces === 'object' && !Array.isArray(record.faces)) {
+      for (const [name, value] of Object.entries(record.faces as Record<string, unknown>)) {
+        faces.push(name);
+        if (!value || typeof value !== 'object' || Array.isArray(value)) {
+          continue;
+        }
+        const face = value as { uv?: unknown; texture?: unknown };
+        if (typeof face.texture === 'string') {
+          faceTextures[name] = face.texture;
+        }
+        if (Array.isArray(face.uv) && face.uv.length >= 4) {
+          const uv = face.uv.slice(0, 4).map(numericValue);
+          if (uv.every((entry) => entry !== undefined)) {
+            faceUvs[name] = [
+              uv[0] ?? 0,
+              uv[1] ?? 0,
+              uv[2] ?? 16,
+              uv[3] ?? 16,
+            ];
+          }
+        }
+      }
+    }
+    const element: JavaModelElement = {
       from: [from[0] ?? 0, from[1] ?? 0, from[2] ?? 0],
       to: [to[0] ?? 0, to[1] ?? 0, to[2] ?? 0],
       faces,
-    });
+    };
+    if (Object.keys(faceUvs).length > 0) {
+      element.faceUvs = faceUvs;
+    }
+    if (Object.keys(faceTextures).length > 0) {
+      element.faceTextures = faceTextures;
+    }
+    elements.push(element);
   }
   return elements;
 }

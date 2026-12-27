@@ -229,6 +229,13 @@ export async function generatePack(
     }
 
     const outputSize = resolveTextureSize(block.textureBytes, settings.textureSize);
+    const textPadding =
+      block.textPaddingX !== undefined || block.textPaddingY !== undefined
+        ? {
+            horizontal: block.textPaddingX ?? 0,
+            vertical: block.textPaddingY ?? 0,
+          }
+        : (block.textPadding ?? 0);
     const canvas = renderBlockCanvas(
       text,
       pronunciation,
@@ -236,7 +243,7 @@ export async function generatePack(
       settings,
       true,
       outputSize,
-      block.textPadding ?? 0,
+      textPadding,
       block.textOnly ?? false,
     );
     if (background) {

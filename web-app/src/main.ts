@@ -845,6 +845,13 @@ function renderPreviews(): void {
     const pronunciation = toPronunciation(hanzi, settings.pronunciation);
     const background = settings.keepTextures ? item.background : null;
     const outputSize = resolveTextureSize(item.block.textureBytes, settings.textureSize);
+    const textPadding =
+      item.block.textPaddingX !== undefined || item.block.textPaddingY !== undefined
+        ? {
+            horizontal: item.block.textPaddingX ?? 0,
+            vertical: item.block.textPaddingY ?? 0,
+          }
+        : (item.block.textPadding ?? 0);
     const canvas = renderBlockCanvas(
       hanzi,
       pronunciation,
@@ -852,6 +859,7 @@ function renderPreviews(): void {
       settings,
       false,
       outputSize,
+      textPadding,
     ) as HTMLCanvasElement;
     canvas.title = hanzi;
     item.canvasWrap.replaceChildren(canvas);
