@@ -8,6 +8,27 @@ const FONT_STACK =
 let sampleCanvas: HTMLCanvasElement | null = null;
 const backgroundLightCache = new WeakMap<object, boolean>();
 
+export function canReadCanvasPixels(): boolean {
+  if (typeof document === 'undefined') {
+    return false;
+  }
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 4;
+    canvas.height = 4;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) {
+      return false;
+    }
+    context.fillStyle = '#123456';
+    context.fillRect(0, 0, 4, 4);
+    const pixel = context.getImageData(0, 0, 1, 1).data;
+    return pixel[0] === 0x12 && pixel[1] === 0x34 && pixel[2] === 0x56 && pixel[3] === 255;
+  } catch {
+    return false;
+  }
+}
+
 export async function ensureFonts(text: string): Promise<void> {
   if (!text || typeof document === 'undefined' || !document.fonts) {
     return;

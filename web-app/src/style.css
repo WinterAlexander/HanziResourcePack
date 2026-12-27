@@ -976,6 +976,20 @@ body {
   image-rendering: pixelated;
 }
 
+.canvas-warning {
+  margin: 0 0 20px;
+  padding: 12px 14px;
+}
+
+.canvas-warning code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.55);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
+
 .warnings {
   margin-top: 14px;
   padding: 10px 12px;

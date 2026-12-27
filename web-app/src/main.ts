@@ -5,6 +5,7 @@ import { analyzeSources } from './analyze';
 import { generatePack } from './generate';
 import { toPronunciation } from './pinyin';
 import {
+  canReadCanvasPixels,
   decodeImage,
   disposeImage,
   ensureFonts,
@@ -42,6 +43,7 @@ const elements = {
   guideCards: byId<HTMLDivElement>('picker-guide-cards'),
   settingsPanel: byId<HTMLElement>('settings-panel'),
   outputPanel: byId<HTMLElement>('output-panel'),
+  canvasWarning: byId<HTMLDivElement>('canvas-warning'),
   packName: byId<HTMLInputElement>('pack-name'),
   javaVersionField: byId<HTMLDivElement>('java-version-field'),
   javaVersion: byId<HTMLSelectElement>('java-version'),
@@ -375,6 +377,7 @@ let analyzing = false;
 let generating = false;
 let section1Complete = false;
 let packFormatTouched = false;
+const canvasBlocked = !canReadCanvasPixels();
 const selectedEditions = new Set<Edition>();
 let previewItems: PreviewItem[] = [];
 let selectedJavaVersion: string | null = null;
@@ -508,12 +511,14 @@ function updateGenerateButton(): void {
       (edition) => (analysis?.editions[edition]?.blocks.length ?? 0) > 0,
     );
   elements.generateButton.disabled =
-    analyzing || generating || !hasBlocks || !section1Complete;
-  elements.generateButton.textContent = generating
-    ? 'Generating…'
-    : analyzing
-      ? 'Analyzing…'
-      : 'Generate resource packs';
+    analyzing || generating || !hasBlocks || !section1Complete || canvasBlocked;
+  elements.generateButton.textContent = canvasBlocked
+    ? 'Canvas blocked by browser'
+    : generating
+      ? 'Generating…'
+      : analyzing
+        ? 'Analyzing…'
+        : 'Generate resource packs';
 }
 
 function renderSources(): void {
@@ -979,7 +984,7 @@ async function runAnalysis(): Promise<void> {
 }
 
 async function generateSelected(): Promise<void> {
-  if (!analysis || generating || !section1Complete) {
+  if (!analysis || generating || !section1Complete || canvasBlocked) {
     return;
   }
   const editions = (['java', 'bedrock'] as Edition[]).filter(
@@ -1230,6 +1235,10 @@ window.addEventListener('pageshow', () => {
 elements.generateButton.addEventListener('click', () => {
   void generateSelected();
 });
+
+if (canvasBlocked) {
+  elements.canvasWarning.hidden = false;
+}
 
 renderPickerGuide();
 updateOpacityOutput();
