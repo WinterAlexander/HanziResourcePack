@@ -5,6 +5,7 @@ import {
   decodeImage,
   disposeImage,
   ensureFonts,
+  getTextureFrameLayout,
   renderBlockCanvas,
   resolveTextureSize,
 } from './render';
@@ -114,7 +115,10 @@ export async function generatePack(
     throw new Error('No matching blocks are available for this edition.');
   }
 
-  const blocks = editionData.blocks;
+  const blocks =
+    settings.transformBlocks && editionData.overlayBlocks
+      ? [...editionData.blocks, ...editionData.overlayBlocks]
+      : editionData.blocks;
   const total = blocks.length;
   const texts = blocks.map((block) =>
     textForScript(block, settings.script, settings.stripBlockSuffix === true),
@@ -184,6 +188,51 @@ export async function generatePack(
     files['manifest.json'] = [strToU8(`${JSON.stringify(manifest, null, 2)}\n`), { level: 6 }];
   }
 
+  if (
+    edition === 'java' &&
+    (editionData.packFormat ?? 0) >= 4 &&
+    settings.transformBlocks
+  ) {
+    for (const override of editionData.modelOverrides ?? []) {
+      const content =
+        override.json ??
+        JSON.stringify(
+          override.template === 'cross'
+            ? {
+                parent: 'minecraft:block/cross',
+                render_type: override.renderType ?? 'minecraft:cutout',
+                textures: {
+                  cross: `${override.textureNamespace}:block/${override.textureRelativePath}`,
+                },
+              }
+            : {
+                parent: 'minecraft:block/template_torch',
+                ...(override.renderType ? { render_type: override.renderType } : {}),
+                textures: {
+                  torch: `${override.textureNamespace}:block/${override.textureRelativePath}`,
+                },
+              },
+          null,
+          2,
+        ) + '\n';
+      files[`assets/${override.namespace}/models/${override.relativePath}.json`] = [
+        strToU8(content),
+        { level: 6 },
+      ];
+    }
+    for (const override of editionData.blockstateOverrides ?? []) {
+      files[`assets/${override.namespace}/blockstates/${override.id}.json`] = [
+        strToU8(override.json),
+        { level: 6 },
+      ];
+    }
+    for (const copy of editionData.textureCopies ?? []) {
+      files[
+        `assets/hanzi_vanilla/textures/${javaTextureFolder}/${copy.namespace}/${copy.relativePath}.png`
+      ] = [copy.bytes, { level: 0 }];
+    }
+  }
+
   const warnings: string[] = [];
   let decodedFailures = 0;
 
@@ -194,7 +243,7 @@ export async function generatePack(
       settings.pronunciation === 'none' ? null : (pronunciationList[index] ?? null);
     let background: CanvasImageSource | null = null;
 
-    if (settings.keepTextures) {
+    if (settings.keepTextures && !block.textOnly) {
       try {
         background = await decodeImage(block.textureBytes);
       } catch {
@@ -204,7 +253,25 @@ export async function generatePack(
     }
 
     const outputSize = resolveTextureSize(block.textureBytes, settings.textureSize);
-    const canvas = renderBlockCanvas(text, pronunciation, background, settings, true, outputSize);
+    const layout = getTextureFrameLayout(block.textureBytes);
+    const textPadding =
+      block.textPaddingX !== undefined || block.textPaddingY !== undefined
+        ? {
+            horizontal: block.textPaddingX ?? 0,
+            vertical: block.textPaddingY ?? 0,
+          }
+        : (block.textPadding ?? 0);
+    const canvas = renderBlockCanvas(
+      text,
+      pronunciation,
+      background,
+      settings,
+      true,
+      outputSize,
+      textPadding,
+      block.textOnly ?? false,
+      layout,
+    );
     if (background) {
       disposeImage(background);
     }

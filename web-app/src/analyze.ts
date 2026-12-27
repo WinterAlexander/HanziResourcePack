@@ -15,7 +15,11 @@ import type {
   TextureTintMask,
   TranslationConflict,
   TranslationResolution,
+  JavaModelOverride,
+  JavaBlockstateOverride,
+  JavaTextureCopy,
 } from './types';
+import type { JavaModelDefinition, JavaModelElement, ResourceLocation } from './parse';
 
 type ProgressFn = (progress: AnalysisProgress) => void;
 
@@ -32,8 +36,63 @@ interface BedrockLangRecord {
   priority: number;
 }
 
+interface JavaBlockstateRecord {
+  namespace: string;
+  id: string;
+  models: ResourceLocation[];
+  multipart: boolean;
+  source: string;
+}
+
+interface JavaBlockReference {
+  namespace: string;
+  id: string;
+}
+
+type JavaModelClass = 'full' | 'partial' | 'thin' | 'empty';
+
+interface JavaModelUsage {
+  location: ResourceLocation;
+  modelClass: JavaModelClass;
+  textureKeys: Set<string>;
+  multipart: boolean;
+  pane: boolean;
+  renderType?: string;
+}
+
+interface JavaTextureUsage {
+  modelKeys: Set<string>;
+  classes: Set<JavaModelClass>;
+}
+
+interface JavaFaceSample {
+  area: number;
+  uv: [number, number, number, number];
+}
+
+interface JavaTexturePadding {
+  horizontal: number;
+  vertical: number;
+}
+
+interface JavaAssetIndex {
+  textureBlocks: Map<string, JavaBlockReference[]>;
+  textureUsages: Map<string, JavaTextureUsage>;
+  modelUsages: Map<string, JavaModelUsage>;
+  texturePadding: Map<string, JavaTexturePadding>;
+}
+
+interface JavaTextureRenderMode {
+  padding: boolean;
+  skip: boolean;
+}
+
 interface Context {
   javaTextures: Map<string, TextureRecord>;
+  javaModels: Map<string, JavaModelDefinition>;
+  javaModelSources: Map<string, string>;
+  javaBlockstates: Map<string, JavaBlockstateRecord>;
+  javaAssetIndex?: JavaAssetIndex;
   javaLang: Map<string, Map<string, string>>;
   javaLangTw: Map<string, Map<string, string>>;
   javaLangJa: Map<string, Map<string, string>>;
@@ -326,6 +385,34 @@ function storeJavaTexture(ctx: Context, namespace: string, relativePath: string,
   }
 }
 
+function storeJavaModel(
+  ctx: Context,
+  namespace: string,
+  relativePath: string,
+  model: JavaModelDefinition,
+  source: string,
+): void {
+  const key = `${namespace}:${relativePath}`;
+  if (!ctx.javaModels.has(key)) {
+    ctx.javaModels.set(key, model);
+    ctx.javaModelSources.set(key, source);
+  }
+}
+
+function storeJavaBlockstate(
+  ctx: Context,
+  namespace: string,
+  id: string,
+  models: ResourceLocation[],
+  multipart: boolean,
+  source: string,
+): void {
+  const key = `${namespace}:${id}`;
+  if (!ctx.javaBlockstates.has(key)) {
+    ctx.javaBlockstates.set(key, { namespace, id, models, multipart, source });
+  }
+}
+
 function storeBedrockTexture(
   ctx: Context,
   relativePath: string,
@@ -594,6 +681,37 @@ async function processArchive(
       recordBedrockManifest(ctx, decodeText(zip.read(entry)), bedrockPriority(path, false));
       continue;
     }
+    const javaBlockstate = parse.matchJavaBlockstate(entry.path);
+    if (javaBlockstate) {
+      const key = `${javaBlockstate.namespace}:${javaBlockstate.id}`;
+      if (!ctx.javaBlockstates.has(key)) {
+        const source = decodeText(zip.read(entry));
+        const definition = parse.parseJavaBlockstate(source);
+        if (definition.models.length > 0) {
+          storeJavaBlockstate(
+            ctx,
+            javaBlockstate.namespace,
+            javaBlockstate.id,
+            definition.models,
+            definition.multipart,
+            source,
+          );
+        }
+      }
+      continue;
+    }
+    const javaModel = parse.matchJavaModel(entry.path);
+    if (javaModel) {
+      const key = `${javaModel.namespace}:${javaModel.relativePath}`;
+      if (!ctx.javaModels.has(key)) {
+        const source = decodeText(zip.read(entry));
+        const model = parse.parseJavaModel(source);
+        if (model) {
+          storeJavaModel(ctx, javaModel.namespace, javaModel.relativePath, model, source);
+        }
+      }
+      continue;
+    }
     if (parse.isRelevantAssetPath(entry.path)) {
       assetEntries.push(entry);
       continue;
@@ -751,6 +869,37 @@ async function processLooseFile(
   const path = parse.normalizePath(source.path || source.file.name);
   progress({ message: `Reading ${basename(path)}` });
 
+  const javaBlockstate = parse.matchJavaBlockstate(path);
+  if (javaBlockstate) {
+    const key = `${javaBlockstate.namespace}:${javaBlockstate.id}`;
+    if (!ctx.javaBlockstates.has(key)) {
+      const text = await source.file.text();
+      const definition = parse.parseJavaBlockstate(text);
+      if (definition.models.length > 0) {
+        storeJavaBlockstate(
+          ctx,
+          javaBlockstate.namespace,
+          javaBlockstate.id,
+          definition.models,
+          definition.multipart,
+          text,
+        );
+      }
+    }
+    return;
+  }
+  const javaModel = parse.matchJavaModel(path);
+  if (javaModel) {
+    const key = `${javaModel.namespace}:${javaModel.relativePath}`;
+    if (!ctx.javaModels.has(key)) {
+      const text = await source.file.text();
+      const model = parse.parseJavaModel(text);
+      if (model) {
+        storeJavaModel(ctx, javaModel.namespace, javaModel.relativePath, model, text);
+      }
+    }
+    return;
+  }
   const javaLang = parse.matchJavaLang(path);
   if (javaLang) {
     const text = await source.file.text();
@@ -785,10 +934,781 @@ async function processLooseFile(
   }
 }
 
+const BLOCK_VARIANT_TOKENS = new Set([
+  'stairs',
+  'slab',
+  'wall',
+  'fence',
+  'gate',
+  'button',
+  'pressure',
+  'plate',
+  'sign',
+  'hanging',
+  'trapped',
+  'chest',
+  'door',
+  'trapdoor',
+  'banister',
+  'pane',
+  'bars',
+  'rail',
+  'torch',
+  'carpet',
+  'bed',
+  'candle',
+  'banner',
+  'skull',
+  'head',
+]);
+
+function textureTokens(relativePath: string): Set<string> {
+  const base = relativePath.slice(relativePath.lastIndexOf('/') + 1).toLowerCase();
+  return new Set(
+    base
+      .split(/[^a-z0-9]+/)
+      .filter((token) => token && !/^\d+$/.test(token)),
+  );
+}
+
+function blockIdTokens(id: string): Set<string> {
+  return new Set(id.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+}
+
+function compareJavaBlockReferences(
+  textureNamespace: string,
+  textureRelativePath: string,
+  a: JavaBlockReference,
+  b: JavaBlockReference,
+): number {
+  const tokens = textureTokens(textureRelativePath);
+  const tokensA = blockIdTokens(a.id);
+  const tokensB = blockIdTokens(b.id);
+  let overlapA = 0;
+  let overlapB = 0;
+  for (const token of tokensA) {
+    if (tokens.has(token)) {
+      overlapA++;
+    }
+  }
+  for (const token of tokensB) {
+    if (tokens.has(token)) {
+      overlapB++;
+    }
+  }
+  const variantA = [...tokensA].some(
+    (token) => BLOCK_VARIANT_TOKENS.has(token) && !tokens.has(token),
+  )
+    ? 1
+    : 0;
+  const variantB = [...tokensB].some(
+    (token) => BLOCK_VARIANT_TOKENS.has(token) && !tokens.has(token),
+  )
+    ? 1
+    : 0;
+  const namespaceA = a.namespace === textureNamespace ? 0 : 1;
+  const namespaceB = b.namespace === textureNamespace ? 0 : 1;
+  return (
+    namespaceA - namespaceB ||
+    overlapB - overlapA ||
+    variantA - variantB ||
+    a.id.length - b.id.length ||
+    a.id.localeCompare(b.id)
+  );
+}
+
+function resolveJavaModelTextures(
+  ctx: Context,
+  location: ResourceLocation,
+  stack: Set<string> = new Set(),
+): Map<string, string> {
+  const key = `${location.namespace}:${location.path}`;
+  if (stack.has(key)) {
+    return new Map();
+  }
+  const model = ctx.javaModels.get(key);
+  if (!model) {
+    return new Map();
+  }
+  stack.add(key);
+  const textures = new Map<string, string>();
+  if (model.parent) {
+    for (const [name, value] of resolveJavaModelTextures(ctx, model.parent, stack)) {
+      textures.set(name, value);
+    }
+  }
+  for (const [name, value] of Object.entries(model.textures)) {
+    textures.set(name, value);
+  }
+  stack.delete(key);
+  return textures;
+}
+
+function resolveJavaTextureReference(
+  textures: Map<string, string>,
+  value: string,
+  seen: Set<string> = new Set(),
+): string | null {
+  if (!value.startsWith('#')) {
+    return value;
+  }
+  const key = value.slice(1);
+  if (seen.has(key)) {
+    return null;
+  }
+  seen.add(key);
+  const referenced = textures.get(key);
+  return referenced === undefined ? null : resolveJavaTextureReference(textures, referenced, seen);
+}
+
+interface JavaGeometryResolution {
+  found: boolean;
+  elements?: JavaModelElement[];
+  loader: boolean;
+  builtinEntity: boolean;
+}
+
+const BLOCK_FACE_AREA = 16 * 16;
+const PARTIAL_FACE_AREA_THRESHOLD = BLOCK_FACE_AREA * 0.5;
+const FULL_BLOCK_VOLUME = 16 * 16 * 16;
+const PARTIAL_BLOCK_PADDING = 0.07;
+
+function resolveJavaModelRenderType(
+  ctx: Context,
+  location: ResourceLocation,
+  stack: Set<string> = new Set(),
+): string | undefined {
+  const key = `${location.namespace}:${location.path}`;
+  if (stack.has(key)) {
+    return undefined;
+  }
+  const model = ctx.javaModels.get(key);
+  if (!model) {
+    return undefined;
+  }
+  if (model.renderType) {
+    return model.renderType;
+  }
+  if (!model.parent) {
+    return undefined;
+  }
+  return resolveJavaModelRenderType(ctx, model.parent, new Set([...stack, key]));
+}
+
+function resolveJavaModelGeometry(
+  ctx: Context,
+  location: ResourceLocation,
+  stack: Set<string> = new Set(),
+): JavaGeometryResolution {
+  const key = `${location.namespace}:${location.path}`;
+  if (stack.has(key)) {
+    return { found: false, loader: false, builtinEntity: false };
+  }
+  const model = ctx.javaModels.get(key);
+  if (!model) {
+    return { found: false, loader: false, builtinEntity: false };
+  }
+  if (model.elements !== undefined) {
+    return {
+      found: true,
+      elements: model.elements,
+      loader: false,
+      builtinEntity: false,
+    };
+  }
+  if (model.loader) {
+    if (model.loader === 'builtin/entity') {
+      return { found: true, loader: false, builtinEntity: true };
+    }
+    return { found: true, loader: true, builtinEntity: false };
+  }
+  if (model.parent) {
+    if (model.parent.namespace === 'minecraft' && model.parent.path === 'builtin/entity') {
+      return { found: true, loader: false, builtinEntity: true };
+    }
+    return resolveJavaModelGeometry(ctx, model.parent, new Set([...stack, key]));
+  }
+  return {
+    found: true,
+    elements: [],
+    loader: false,
+    builtinEntity: false,
+  };
+}
+
+function classifyJavaModel(ctx: Context, location: ResourceLocation): JavaModelClass {
+  const geometry = resolveJavaModelGeometry(ctx, location);
+  if (!geometry.found) {
+    return 'full';
+  }
+  if (geometry.builtinEntity) {
+    return 'empty';
+  }
+  if (geometry.loader && !geometry.elements) {
+    return 'full';
+  }
+  const elements = geometry.elements ?? [];
+  if (elements.length === 0) {
+    return 'full';
+  }
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+  let volume = 0;
+  let maxFaceArea = 0;
+  for (const element of elements) {
+    const min = [
+      Math.min(element.from[0], element.to[0]),
+      Math.min(element.from[1], element.to[1]),
+      Math.min(element.from[2], element.to[2]),
+    ];
+    const max = [
+      Math.max(element.from[0], element.to[0]),
+      Math.max(element.from[1], element.to[1]),
+      Math.max(element.from[2], element.to[2]),
+    ];
+    minX = Math.min(minX, min[0]);
+    minY = Math.min(minY, min[1]);
+    minZ = Math.min(minZ, min[2]);
+    maxX = Math.max(maxX, max[0]);
+    maxY = Math.max(maxY, max[1]);
+    maxZ = Math.max(maxZ, max[2]);
+    const width = max[0] - min[0];
+    const height = max[1] - min[1];
+    const depth = max[2] - min[2];
+    volume += width * height * depth;
+    for (const face of element.faces) {
+      let area = 0;
+      if (face === 'north' || face === 'south') {
+        area = width * height;
+      } else if (face === 'east' || face === 'west') {
+        area = depth * height;
+      } else if (face === 'up' || face === 'down') {
+        area = width * depth;
+      }
+      maxFaceArea = Math.max(maxFaceArea, area);
+    }
+  }
+  const fullBounds =
+    minX <= 0.01 &&
+    minY <= 0.01 &&
+    minZ <= 0.01 &&
+    maxX >= 15.99 &&
+    maxY >= 15.99 &&
+    maxZ >= 15.99;
+  if (fullBounds && volume / FULL_BLOCK_VOLUME >= 0.98) {
+    return 'full';
+  }
+  return maxFaceArea >= PARTIAL_FACE_AREA_THRESHOLD ? 'partial' : 'thin';
+}
+
+function modelPathTokens(location: ResourceLocation): Set<string> {
+  return new Set(
+    location.path
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean),
+  );
+}
+
+function collectJavaModelFaceSamples(
+  ctx: Context,
+  location: ResourceLocation,
+): Map<string, JavaFaceSample[]> {
+  const result = new Map<string, JavaFaceSample[]>();
+  const geometry = resolveJavaModelGeometry(ctx, location);
+  const elements = geometry.elements ?? [];
+  if (elements.length === 0) {
+    return result;
+  }
+  const modelTextures = resolveJavaModelTextures(ctx, location);
+  for (const element of elements) {
+    const width = Math.abs(element.to[0] - element.from[0]);
+    const height = Math.abs(element.to[1] - element.from[1]);
+    const depth = Math.abs(element.to[2] - element.from[2]);
+    for (const faceName of element.faces) {
+      let area = 0;
+      if (faceName === 'north' || faceName === 'south') {
+        area = width * height;
+      } else if (faceName === 'east' || faceName === 'west') {
+        area = depth * height;
+      } else if (faceName === 'up' || faceName === 'down') {
+        area = width * depth;
+      }
+      const rawTexture = element.faceTextures?.[faceName];
+      if (!rawTexture) {
+        continue;
+      }
+      const resolved = resolveJavaTextureReference(modelTextures, rawTexture);
+      if (!resolved) {
+        continue;
+      }
+      const texture = parse.parseModelTexturePath(resolved);
+      if (!texture) {
+        continue;
+      }
+      const textureKey = `${texture.namespace}:${texture.relativePath}`;
+      const uv = element.faceUvs?.[faceName] ?? [0, 0, 16, 16];
+      let samples = result.get(textureKey);
+      if (!samples) {
+        samples = [];
+        result.set(textureKey, samples);
+      }
+      samples.push({ area, uv });
+    }
+  }
+  return result;
+}
+
+function buildJavaAssetIndex(ctx: Context): JavaAssetIndex {
+  if (ctx.javaAssetIndex) {
+    return ctx.javaAssetIndex;
+  }
+  const associations = new Map<string, Map<string, JavaBlockReference>>();
+  const textureUsages = new Map<string, JavaTextureUsage>();
+  const modelUsages = new Map<string, JavaModelUsage>();
+  const geometryClasses = new Map<string, JavaModelClass>();
+  const processedFaceModels = new Set<string>();
+  const textureFaceSamples = new Map<string, JavaFaceSample[]>();
+  for (const blockstate of ctx.javaBlockstates.values()) {
+    const blockKey = `${blockstate.namespace}:${blockstate.id}`;
+    const paneBlockstate = blockstate.id
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .includes('pane');
+    for (const modelLocation of blockstate.models) {
+      const modelKey = `${modelLocation.namespace}:${modelLocation.path}`;
+      const modelTextures = resolveJavaModelTextures(ctx, modelLocation);
+      const textureKeys = new Set<string>();
+      for (const rawTexture of modelTextures.values()) {
+        const resolved = resolveJavaTextureReference(modelTextures, rawTexture);
+        if (!resolved) {
+          continue;
+        }
+        const texture = parse.parseModelTexturePath(resolved);
+        if (!texture) {
+          continue;
+        }
+        textureKeys.add(`${texture.namespace}:${texture.relativePath}`);
+      }
+      if (textureKeys.size === 0) {
+        continue;
+      }
+      if (!processedFaceModels.has(modelKey)) {
+        processedFaceModels.add(modelKey);
+        for (const [textureKey, samples] of collectJavaModelFaceSamples(ctx, modelLocation)) {
+          let existing = textureFaceSamples.get(textureKey);
+          if (!existing) {
+            existing = [];
+            textureFaceSamples.set(textureKey, existing);
+          }
+          existing.push(...samples);
+        }
+      }
+      let modelClass = geometryClasses.get(modelKey);
+      if (!modelClass) {
+        modelClass = classifyJavaModel(ctx, modelLocation);
+        geometryClasses.set(modelKey, modelClass);
+      }
+      const paneModel = paneBlockstate || modelPathTokens(modelLocation).has('pane');
+      let modelUsage = modelUsages.get(modelKey);
+      if (!modelUsage) {
+        modelUsage = {
+          location: modelLocation,
+          modelClass,
+          textureKeys: new Set(),
+          multipart: false,
+          pane: paneModel,
+          renderType: resolveJavaModelRenderType(ctx, modelLocation),
+        };
+        modelUsages.set(modelKey, modelUsage);
+      } else if (paneModel) {
+        modelUsage.pane = true;
+      }
+      if (blockstate.multipart) {
+        modelUsage.multipart = true;
+      }
+      for (const textureKey of textureKeys) {
+        modelUsage.textureKeys.add(textureKey);
+        let usage = textureUsages.get(textureKey);
+        if (!usage) {
+          usage = { modelKeys: new Set(), classes: new Set() };
+          textureUsages.set(textureKey, usage);
+        }
+        usage.modelKeys.add(modelKey);
+        usage.classes.add(modelClass);
+        let references = associations.get(textureKey);
+        if (!references) {
+          references = new Map();
+          associations.set(textureKey, references);
+        }
+        if (!references.has(blockKey)) {
+          references.set(blockKey, {
+            namespace: blockstate.namespace,
+            id: blockstate.id,
+          });
+        }
+      }
+    }
+  }
+  const textureBlocks = new Map<string, JavaBlockReference[]>();
+  for (const [textureKey, references] of associations) {
+    const separator = textureKey.indexOf(':');
+    const textureNamespace = textureKey.slice(0, separator);
+    const textureRelativePath = textureKey.slice(separator + 1);
+    textureBlocks.set(
+      textureKey,
+      [...references.values()].sort((a, b) =>
+        compareJavaBlockReferences(textureNamespace, textureRelativePath, a, b),
+      ),
+    );
+  }
+  const texturePadding = new Map<string, JavaTexturePadding>();
+  for (const [textureKey, samples] of textureFaceSamples) {
+    if (samples.length === 0) {
+      continue;
+    }
+    const maxArea = samples.reduce((maximum, sample) => Math.max(maximum, sample.area), 0);
+    if (maxArea <= 0) {
+      continue;
+    }
+    const threshold = maxArea * 0.5;
+    let minU = Infinity;
+    let minV = Infinity;
+    let maxU = -Infinity;
+    let maxV = -Infinity;
+    let found = false;
+    for (const sample of samples) {
+      if (sample.area < threshold) {
+        continue;
+      }
+      const [u1, v1, u2, v2] = sample.uv;
+      minU = Math.min(minU, u1, u2);
+      maxU = Math.max(maxU, u1, u2);
+      minV = Math.min(minV, v1, v2);
+      maxV = Math.max(maxV, v1, v2);
+      found = true;
+    }
+    if (!found) {
+      continue;
+    }
+    const horizontal = Math.max(0, minU / 16, (16 - maxU) / 16);
+    const vertical = Math.max(0, minV / 16, (16 - maxV) / 16);
+    if (horizontal > 0 || vertical > 0) {
+      texturePadding.set(textureKey, { horizontal, vertical });
+    }
+  }
+  ctx.javaAssetIndex = { textureBlocks, textureUsages, modelUsages, texturePadding };
+  return ctx.javaAssetIndex;
+}
+
+function getJavaTextureRenderMode(
+  textureKey: string,
+  index: JavaAssetIndex,
+): JavaTextureRenderMode {
+  const usage = index.textureUsages.get(textureKey);
+  if (!usage) {
+    return { padding: false, skip: false };
+  }
+  if (usage.classes.has('full')) {
+    return { padding: false, skip: false };
+  }
+  if (usage.classes.has('partial')) {
+    return { padding: true, skip: false };
+  }
+  return { padding: false, skip: true };
+}
+
+function isThinBlockstate(
+  blockstate: JavaBlockstateRecord,
+  index: JavaAssetIndex,
+): boolean {
+  if (blockstate.models.length === 0) {
+    return false;
+  }
+  if (
+    blockstate.id
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .includes('pane')
+  ) {
+    return false;
+  }
+  let hasThin = false;
+  for (const location of blockstate.models) {
+    const usage = index.modelUsages.get(`${location.namespace}:${location.path}`);
+    if (!usage || usage.pane || usage.modelClass !== 'thin') {
+      return false;
+    }
+    hasThin = true;
+  }
+  return hasThin;
+}
+
+function addVanillaTextureCopy(
+  ctx: Context,
+  namespace: string,
+  relativePath: string,
+  copies: Map<string, JavaTextureCopy>,
+): string | null {
+  const textureKey = `${namespace}:${relativePath}`;
+  let copy = copies.get(textureKey);
+  if (!copy) {
+    const record = ctx.javaTextures.get(textureKey);
+    if (!record) {
+      return null;
+    }
+    copy = { namespace, relativePath, bytes: record.bytes };
+    copies.set(textureKey, copy);
+  }
+  return `hanzi_vanilla:block/${namespace}/${relativePath}`;
+}
+
+function remapVanillaModelJson(
+  ctx: Context,
+  location: ResourceLocation,
+  copies: Map<string, JavaTextureCopy>,
+): string | null {
+  const key = `${location.namespace}:${location.path}`;
+  const source = ctx.javaModelSources.get(key);
+  if (!source) {
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(source.replace(/^\uFEFF/, ''));
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null;
+  }
+  const record = parsed as { textures?: unknown };
+  if (
+    !record.textures ||
+    typeof record.textures !== 'object' ||
+    Array.isArray(record.textures)
+  ) {
+    return null;
+  }
+  const textures = record.textures as Record<string, unknown>;
+  let changed = false;
+  for (const [name, value] of Object.entries(textures)) {
+    if (typeof value !== 'string' || value.startsWith('#')) {
+      continue;
+    }
+    const location = parse.parseModelTexturePath(value);
+    if (!location) {
+      continue;
+    }
+    const copyRef = addVanillaTextureCopy(
+      ctx,
+      location.namespace,
+      location.relativePath,
+      copies,
+    );
+    if (copyRef) {
+      textures[name] = copyRef;
+      changed = true;
+    }
+  }
+  return changed ? `${JSON.stringify(parsed, null, 2)}\n` : null;
+}
+
+function createCombinedOverlayModel(
+  ctx: Context,
+  modelLocation: ResourceLocation,
+  overlayTextureReference: string,
+  copies: Map<string, JavaTextureCopy>,
+): string | null {
+  const chain: Array<{ raw: Record<string, unknown>; parsed: JavaModelDefinition }> = [];
+  const seen = new Set<string>();
+  let current: ResourceLocation | undefined = modelLocation;
+  while (current) {
+    const key = `${current.namespace}:${current.path}`;
+    if (seen.has(key)) {
+      break;
+    }
+    seen.add(key);
+    const source = ctx.javaModelSources.get(key);
+    const parsed = ctx.javaModels.get(key);
+    if (!source || !parsed) {
+      break;
+    }
+    let raw: unknown;
+    try {
+      raw = JSON.parse(source.replace(/^\uFEFF/, ''));
+    } catch {
+      break;
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      break;
+    }
+    chain.push({ raw: raw as Record<string, unknown>, parsed });
+    current = parsed.parent;
+  }
+  if (chain.length === 0) {
+    return null;
+  }
+  let originalElements: unknown[] | undefined;
+  for (const item of chain) {
+    if (Array.isArray(item.raw.elements)) {
+      originalElements = item.raw.elements;
+      break;
+    }
+  }
+  if (!originalElements) {
+    return null;
+  }
+  const textures: Record<string, string> = {};
+  for (const [name, value] of resolveJavaModelTextures(ctx, modelLocation)) {
+    if (value.startsWith('#')) {
+      textures[name] = value;
+      continue;
+    }
+    const texture = parse.parseModelTexturePath(value);
+    if (!texture) {
+      textures[name] = value;
+      continue;
+    }
+    const copyRef = addVanillaTextureCopy(
+      ctx,
+      texture.namespace,
+      texture.relativePath,
+      copies,
+    );
+    textures[name] = copyRef ?? value;
+  }
+  textures.hanzi_overlay = overlayTextureReference;
+  const elements = JSON.parse(JSON.stringify(originalElements)) as unknown[];
+  elements.push(
+    {
+      from: [0.8, 0, 8],
+      to: [15.2, 16, 8],
+      rotation: { origin: [8, 8, 8], axis: 'y', angle: 45, rescale: true },
+      shade: false,
+      faces: {
+        north: { uv: [0, 0, 16, 16], texture: '#hanzi_overlay' },
+        south: { uv: [0, 0, 16, 16], texture: '#hanzi_overlay' },
+      },
+    },
+    {
+      from: [8, 0, 0.8],
+      to: [8, 16, 15.2],
+      rotation: { origin: [8, 8, 8], axis: 'y', angle: 45, rescale: true },
+      shade: false,
+      faces: {
+        west: { uv: [0, 0, 16, 16], texture: '#hanzi_overlay' },
+        east: { uv: [0, 0, 16, 16], texture: '#hanzi_overlay' },
+      },
+    },
+  );
+  const model: Record<string, unknown> = {
+    parent: 'minecraft:block/block',
+    textures,
+    elements,
+  };
+  const ambientSource = chain.find(
+    (item) => typeof item.raw.ambientocclusion === 'boolean',
+  );
+  if (ambientSource) {
+    model.ambientocclusion = ambientSource.raw.ambientocclusion;
+  }
+  const renderType = resolveJavaModelRenderType(ctx, modelLocation);
+  model.render_type = renderType ?? 'minecraft:cutout';
+  return `${JSON.stringify(model, null, 2)}\n`;
+}
+
+function parseVariantCondition(key: string): Record<string, string> | undefined {
+  const trimmed = key.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const condition: Record<string, string> = {};
+  for (const part of trimmed.split(',')) {
+    const separator = part.indexOf('=');
+    if (separator <= 0) {
+      continue;
+    }
+    const property = part.slice(0, separator).trim();
+    const value = part.slice(separator + 1).trim();
+    if (property && value) {
+      condition[property] = value;
+    }
+  }
+  return Object.keys(condition).length > 0 ? condition : undefined;
+}
+
+function buildOverlayBlockstateJson(
+  source: string,
+  overlayModelReference: string,
+): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(source.replace(/^\uFEFF/, ''));
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null;
+  }
+  const record = parsed as { variants?: unknown; multipart?: unknown };
+  const parts: unknown[] = [];
+  if (Array.isArray(record.multipart)) {
+    for (const part of record.multipart) {
+      parts.push(part);
+    }
+  } else if (
+    record.variants &&
+    typeof record.variants === 'object' &&
+    !Array.isArray(record.variants)
+  ) {
+    for (const [key, value] of Object.entries(record.variants as Record<string, unknown>)) {
+      const when = parseVariantCondition(key);
+      parts.push(when ? { when, apply: value } : { apply: value });
+    }
+  } else {
+    return null;
+  }
+  parts.push({ apply: { model: overlayModelReference } });
+  return `${JSON.stringify({ multipart: parts }, null, 2)}\n`;
+}
+
+function findAssociatedTranslation(
+  record: TextureRecord,
+  lang: Map<string, Map<string, string>>,
+  associations: Map<string, JavaBlockReference[]>,
+): string | undefined {
+  const references = associations.get(`${record.namespace}:${record.relativePath}`);
+  if (!references) {
+    return undefined;
+  }
+  for (const reference of references) {
+    const translation = parse.findTranslation(
+      'java',
+      reference.namespace,
+      reference.id,
+      lang,
+      new Map(),
+    );
+    if (translation) {
+      return translation;
+    }
+  }
+  return undefined;
+}
+
 function buildBlocks(
   edition: 'java' | 'bedrock',
   ctx: Context,
   overrides?: JavaLangOverrides,
+  modelOverrides?: Map<string, JavaModelOverride>,
+  blockstateOverrides?: Map<string, JavaBlockstateOverride>,
+  textureCopies?: Map<string, JavaTextureCopy>,
+  overlayBlocks?: BlockEntry[],
 ): BlockEntry[] {
   const blocks: BlockEntry[] = [];
   const bedrockLang = new Map<string, string>();
@@ -809,34 +1729,59 @@ function buildBlocks(
     }
   }
   if (edition === 'java') {
+    const index = buildJavaAssetIndex(ctx);
+    const canOverrideModels = ctx.packFormat !== undefined && ctx.packFormat >= 4;
     for (const record of ctx.javaTextures.values()) {
-      const simplified = parse.findTranslation(
+      let simplified = parse.findTranslation(
         'java',
         record.namespace,
         record.relativePath,
         javaLang,
         new Map(),
       );
-      const traditional = parse.findTranslation(
+      if (!simplified) {
+        simplified = findAssociatedTranslation(record, javaLang, index.textureBlocks);
+      }
+      let traditional = parse.findTranslation(
         'java',
         record.namespace,
         record.relativePath,
         javaLangTw,
         new Map(),
       );
-      const japanese = parse.findTranslation(
+      if (!traditional) {
+        traditional = findAssociatedTranslation(record, javaLangTw, index.textureBlocks);
+      }
+      let japanese = parse.findTranslation(
         'java',
         record.namespace,
         record.relativePath,
         javaLangJa,
         new Map(),
       );
+      if (!japanese) {
+        japanese = findAssociatedTranslation(record, javaLangJa, index.textureBlocks);
+      }
       if (!simplified && !traditional && !japanese) {
+        continue;
+      }
+      const mode = getJavaTextureRenderMode(
+        `${record.namespace}:${record.relativePath}`,
+        index,
+      );
+      if (mode.skip) {
         continue;
       }
       const baseName = record.relativePath.includes('/')
         ? record.relativePath.slice(record.relativePath.lastIndexOf('/') + 1)
         : record.relativePath;
+      const basePadding = mode.padding ? PARTIAL_BLOCK_PADDING : 0;
+      const uvPadding = index.texturePadding.get(
+        `${record.namespace}:${record.relativePath}`,
+      );
+      const paddingX = Math.max(basePadding, uvPadding?.horizontal ?? 0);
+      const paddingY = Math.max(basePadding, uvPadding?.vertical ?? 0);
+      const textPadding = Math.max(paddingX, paddingY);
       blocks.push({
         key: `java:${record.namespace}:${record.relativePath}`,
         edition: 'java',
@@ -847,7 +1792,118 @@ function buildBlocks(
         hanziTraditional: traditional ?? simplified ?? japanese ?? '',
         hanziJapanese: japanese ?? traditional ?? simplified ?? '',
         textureBytes: record.bytes,
+        textPadding: textPadding > 0 ? textPadding : undefined,
+        textPaddingX: paddingX > 0 ? paddingX : undefined,
+        textPaddingY: paddingY > 0 ? paddingY : undefined,
       });
+    }
+    if (canOverrideModels) {
+      for (const blockstate of ctx.javaBlockstates.values()) {
+        if (!isThinBlockstate(blockstate, index)) {
+          continue;
+        }
+        const simplified = parse.findTranslation(
+          'java',
+          blockstate.namespace,
+          blockstate.id,
+          javaLang,
+          new Map(),
+        );
+        const traditional = parse.findTranslation(
+          'java',
+          blockstate.namespace,
+          blockstate.id,
+          javaLangTw,
+          new Map(),
+        );
+        const japanese = parse.findTranslation(
+          'java',
+          blockstate.namespace,
+          blockstate.id,
+          javaLangJa,
+          new Map(),
+        );
+        if (!simplified && !traditional && !japanese) {
+          continue;
+        }
+        const overrideKey = `${blockstate.namespace}:${blockstate.id}`;
+        if (blockstateOverrides?.has(overrideKey)) {
+          continue;
+        }
+        const relativePath = `hanzi_overlays/${blockstate.id}`;
+        const overlayTextureReference = `${blockstate.namespace}:block/${relativePath}`;
+        const copies = textureCopies ?? new Map<string, JavaTextureCopy>();
+        if (blockstate.multipart) {
+          const modelRelativePath = `block/${relativePath}`;
+          const blockstateJson = buildOverlayBlockstateJson(
+            blockstate.source,
+            `${blockstate.namespace}:${modelRelativePath}`,
+          );
+          if (!blockstateJson) {
+            continue;
+          }
+          for (const modelLocation of blockstate.models) {
+            const remapped = remapVanillaModelJson(ctx, modelLocation, copies);
+            if (remapped !== null) {
+              modelOverrides?.set(`${modelLocation.namespace}:${modelLocation.path}`, {
+                namespace: modelLocation.namespace,
+                relativePath: modelLocation.path,
+                json: remapped,
+              });
+            }
+          }
+          modelOverrides?.set(`${blockstate.namespace}:${modelRelativePath}`, {
+            namespace: blockstate.namespace,
+            relativePath: modelRelativePath,
+            textureNamespace: blockstate.namespace,
+            textureRelativePath: relativePath,
+            template: 'cross',
+          });
+          blockstateOverrides?.set(overrideKey, {
+            namespace: blockstate.namespace,
+            id: blockstate.id,
+            json: blockstateJson,
+          });
+        } else {
+          const combinedModels: Array<JavaModelOverride> = [];
+          for (const modelLocation of blockstate.models) {
+            const combined = createCombinedOverlayModel(
+              ctx,
+              modelLocation,
+              overlayTextureReference,
+              copies,
+            );
+            if (!combined) {
+              combinedModels.length = 0;
+              break;
+            }
+            combinedModels.push({
+              namespace: modelLocation.namespace,
+              relativePath: modelLocation.path,
+              json: combined,
+            });
+          }
+          if (combinedModels.length === 0) {
+            continue;
+          }
+          for (const override of combinedModels) {
+            modelOverrides?.set(`${override.namespace}:${override.relativePath}`, override);
+          }
+        }
+        overlayBlocks?.push({
+          key: `java:override:${blockstate.namespace}:${blockstate.id}`,
+          edition: 'java',
+          namespace: blockstate.namespace,
+          relativePath,
+          baseName: blockstate.id,
+          hanzi: simplified ?? traditional ?? japanese ?? '',
+          hanziTraditional: traditional ?? simplified ?? japanese ?? '',
+          hanziJapanese: japanese ?? traditional ?? simplified ?? '',
+          textureBytes: new Uint8Array(),
+          textPadding: PARTIAL_BLOCK_PADDING,
+          textOnly: true,
+        });
+      }
     }
   } else {
     for (const record of ctx.bedrockTextures.values()) {
@@ -904,7 +1960,19 @@ function buildEditionAnalysis(
   ctx: Context,
   overrides?: JavaLangOverrides,
 ): EditionAnalysis {
-  const blocks = buildBlocks(edition, ctx, overrides);
+  const modelOverrides = new Map<string, JavaModelOverride>();
+  const blockstateOverrides = new Map<string, JavaBlockstateOverride>();
+  const textureCopies = new Map<string, JavaTextureCopy>();
+  const overlayBlocks: BlockEntry[] = [];
+  const blocks = buildBlocks(
+    edition,
+    ctx,
+    overrides,
+    modelOverrides,
+    blockstateOverrides,
+    textureCopies,
+    overlayBlocks,
+  );
   const warnings: string[] = [];
   if (edition === 'java') {
     const namespaces = new Set<string>();
@@ -931,6 +1999,11 @@ function buildEditionAnalysis(
       versionId: ctx.javaVersionId ?? desiredVersionOf(ctx),
       packFormat: ctx.packFormat,
       warnings,
+      overlayBlocks: overlayBlocks.length > 0 ? overlayBlocks : undefined,
+      modelOverrides: modelOverrides.size > 0 ? [...modelOverrides.values()] : undefined,
+      blockstateOverrides:
+        blockstateOverrides.size > 0 ? [...blockstateOverrides.values()] : undefined,
+      textureCopies: textureCopies.size > 0 ? [...textureCopies.values()] : undefined,
     };
   }
 
@@ -1165,6 +2238,9 @@ export async function analyzeSources(
 ): Promise<AnalysisResult> {
   const ctx: Context = {
     javaTextures: new Map(),
+    javaModels: new Map(),
+    javaModelSources: new Map(),
+    javaBlockstates: new Map(),
     javaLang: new Map(),
     javaLangTw: new Map(),
     javaLangJa: new Map(),

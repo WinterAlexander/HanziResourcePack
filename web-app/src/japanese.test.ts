@@ -28,6 +28,7 @@ const SETTINGS: Settings = {
   textureSize: 64,
   maxFontSize: 0,
   textOpacity: 1,
+  transformBlocks: false,
 };
 
 function makeZip(files: Record<string, string | Uint8Array>): Uint8Array {
@@ -156,6 +157,58 @@ describe('Japanese translations', () => {
       (block) => block.relativePath === 'stone',
     );
     expect(stone?.hanziJapanese).toBe('石');
+  });
+
+  it('supports Japanese model-associated textures and thin block overlays', async () => {
+    const mod = fileSource(
+      '.minecraft/mods/testmod.jar',
+      makeZip({
+        'assets/testmod/lang/ja_jp.json': JSON.stringify({
+          'block.testmod.bold_stone_pillar': '石柱',
+          'block.testmod.candelabra': '燭台',
+        }),
+        'assets/testmod/textures/block/stone_pillar_side.png': TEXTURE,
+        'assets/testmod/textures/block/candelabra.png': TEXTURE,
+        'assets/testmod/blockstates/bold_stone_pillar.json': JSON.stringify({
+          variants: {
+            '': { model: 'testmod:block/bold_stone_pillar' },
+          },
+        }),
+        'assets/testmod/models/block/bold_stone_pillar.json': JSON.stringify({
+          parent: 'minecraft:block/cube_column',
+          textures: {
+            side: 'testmod:block/stone_pillar_side',
+            end: 'testmod:block/stone_pillar_side',
+          },
+        }),
+        'assets/testmod/blockstates/candelabra.json': JSON.stringify({
+          variants: {
+            '': { model: 'testmod:block/candelabra' },
+          },
+        }),
+        'assets/testmod/models/block/candelabra.json': JSON.stringify({
+          textures: { candelabra: 'testmod:block/candelabra' },
+          elements: [
+            {
+              from: [0, 1, 8],
+              to: [16, 7, 8],
+              faces: { north: {}, south: {} },
+            },
+          ],
+        }),
+      }),
+    );
+    const result = await analyze([...javaInstallation(), mod]);
+    const blocks = new Map(
+      (result.editions.java?.blocks ?? []).map((block) => [block.key, block]),
+    );
+    const overlays = new Map(
+      (result.editions.java?.overlayBlocks ?? []).map((block) => [block.key, block]),
+    );
+    expect(blocks.get('java:testmod:stone_pillar_side')?.hanziJapanese).toBe('石柱');
+    expect(overlays.get('java:override:testmod:candelabra')?.hanziJapanese).toBe(
+      '燭台',
+    );
   });
 
   it('generates a Japanese Java pack with localized metadata', async () => {

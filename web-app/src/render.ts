@@ -62,19 +62,58 @@ export function getPngDimensions(bytes: Uint8Array): { width: number; height: nu
   return { width, height };
 }
 
-export function resolveTextureSize(bytes: Uint8Array, requestedSize: number): number {
+export interface TextureFrameLayout {
+  width: number;
+  height: number;
+  frameWidth: number;
+  frameHeight: number;
+  frames: number;
+}
+
+export function getTextureFrameLayout(bytes: Uint8Array): TextureFrameLayout {
   const dimensions = getPngDimensions(bytes);
-  const inputSize = dimensions ? Math.max(dimensions.width, dimensions.height) : 0;
+  if (!dimensions) {
+    return { width: 0, height: 0, frameWidth: 0, frameHeight: 0, frames: 1 };
+  }
+  if (dimensions.height > dimensions.width && dimensions.height % dimensions.width === 0) {
+    return {
+      width: dimensions.width,
+      height: dimensions.height,
+      frameWidth: dimensions.width,
+      frameHeight: dimensions.width,
+      frames: dimensions.height / dimensions.width,
+    };
+  }
+  return {
+    width: dimensions.width,
+    height: dimensions.height,
+    frameWidth: dimensions.width,
+    frameHeight: dimensions.height,
+    frames: 1,
+  };
+}
+
+export function resolveTextureSize(bytes: Uint8Array, requestedSize: number): number {
+  const layout = getTextureFrameLayout(bytes);
+  const inputSize = Math.max(layout.frameWidth, layout.frameHeight);
   return Math.max(8, Math.round(requestedSize), inputSize);
 }
 
 export function createCanvas(size: number, offscreen: boolean): RenderCanvas {
+  return createCanvasWithSize(size, size, offscreen);
+}
+
+function createCanvasWithSize(
+  width: number,
+  height: number,
+  offscreen: boolean,
+): RenderCanvas {
   if (offscreen && typeof OffscreenCanvas !== 'undefined') {
-    return new OffscreenCanvas(size, size);
+    return new OffscreenCanvas(width, height);
   }
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = width;
+  canvas.height = height;
   return canvas;
 }
 
@@ -136,18 +175,19 @@ function isBackgroundLight(background: CanvasImageSource): boolean {
 function fitHanziFont(
   context: CanvasRenderingContext2D,
   hanzi: string,
-  size: number,
+  width: number,
+  height: number,
   withPronunciation: boolean,
   maxFontSize: number,
 ): number {
-  const cap = maxFontSize > 0 ? Math.floor(maxFontSize) : Math.floor(size);
-  let fontSize = Math.max(4, Math.min(Math.floor(size), cap));
+  const cap = maxFontSize > 0 ? Math.floor(maxFontSize) : Math.floor(Math.min(width, height));
+  let fontSize = Math.max(4, Math.min(Math.floor(Math.min(width, height)), cap));
   for (;;) {
     context.font = `700 ${fontSize}px ${FONT_STACK}`;
     const metrics = context.measureText(hanzi);
-    const height = fontSize * 1.15;
+    const lineHeight = fontSize * 1.15;
     const lineCount = withPronunciation ? 2 : 1;
-    if (fontSize <= 4 || (height * lineCount <= size && metrics.width <= size)) {
+    if (fontSize <= 4 || (lineHeight * lineCount <= height && metrics.width <= width)) {
       return fontSize;
     }
     fontSize--;
@@ -157,7 +197,8 @@ function fitHanziFont(
 function fitPinyinFont(
   context: CanvasRenderingContext2D,
   pinyin: string,
-  size: number,
+  width: number,
+  height: number,
   hanziFontSize: number,
   maxFontSize: number,
 ): number {
@@ -166,8 +207,8 @@ function fitPinyinFont(
   for (;;) {
     context.font = `400 ${fontSize}px ${FONT_STACK}`;
     const metrics = context.measureText(pinyin);
-    const height = fontSize * 1.15;
-    if (fontSize <= 3 || (height * 2 <= size && metrics.width <= size)) {
+    const lineHeight = fontSize * 1.15;
+    if (fontSize <= 3 || (lineHeight * 2 <= height && metrics.width <= width)) {
       return fontSize;
     }
     fontSize--;
@@ -183,6 +224,8 @@ interface FuriganaSlot {
 interface FuriganaLayout {
   baseFont: string;
   readingFont: string;
+  baseFontSize: number;
+  readingFontSize: number;
   slots: FuriganaSlot[];
   totalWidth: number;
   totalHeight: number;
@@ -194,11 +237,12 @@ interface FuriganaLayout {
 function layoutFurigana(
   context: CanvasRenderingContext2D,
   segments: FuriganaSegment[],
-  size: number,
+  width: number,
+  height: number,
   maxFontSize: number,
 ): FuriganaLayout {
-  const cap = maxFontSize > 0 ? Math.floor(maxFontSize) : Math.floor(size);
-  let fontSize = Math.max(4, Math.min(Math.floor(size), cap));
+  const cap = maxFontSize > 0 ? Math.floor(maxFontSize) : Math.floor(Math.min(width, height));
+  let fontSize = Math.max(4, Math.min(Math.floor(Math.min(width, height)), cap));
   for (;;) {
     const readingFontSize = Math.max(3, Math.floor(fontSize * 0.42));
     const baseFont = `700 ${fontSize}px ${FONT_STACK}`;
@@ -222,10 +266,12 @@ function layoutFurigana(
     });
     const totalWidth = slots.reduce((sum, slot) => sum + slot.width, 0);
     const totalHeight = baseHeight + gap + readingHeight;
-    if (fontSize <= 4 || (totalWidth <= size && totalHeight <= size)) {
+    if (fontSize <= 4 || (totalWidth <= width && totalHeight <= height)) {
       return {
         baseFont,
         readingFont,
+        baseFontSize: fontSize,
+        readingFontSize,
         slots,
         totalWidth,
         totalHeight,
@@ -238,6 +284,11 @@ function layoutFurigana(
   }
 }
 
+export interface TextPadding {
+  horizontal: number;
+  vertical: number;
+}
+
 export function renderBlockCanvas(
   hanzi: string,
   pronunciation: string | FuriganaSegment[] | null,
@@ -245,87 +296,161 @@ export function renderBlockCanvas(
   settings: Settings,
   offscreen = true,
   outputSize?: number,
+  padding: number | TextPadding = 0,
+  textOnly = false,
+  layout?: TextureFrameLayout,
 ): RenderCanvas {
   const size = Math.max(8, Math.round(outputSize ?? settings.textureSize));
-  const canvas = createCanvas(size, offscreen);
+  const frameCount = layout && layout.frames > 1 ? layout.frames : 1;
+  const canvas = createCanvasWithSize(size, size * frameCount, offscreen);
   const context = canvas.getContext('2d') as unknown as CanvasRenderingContext2D;
 
-  context.clearRect(0, 0, size, size);
+  context.clearRect(0, 0, size, size * frameCount);
   let useWhiteText = true;
 
-  if (settings.keepTextures && background) {
-    context.imageSmoothingEnabled = false;
-    context.drawImage(background, 0, 0, size, size);
+  if (textOnly) {
+    useWhiteText = true;
+  } else if (settings.keepTextures && background) {
     useWhiteText = !isBackgroundLight(background);
-  } else {
-    context.fillStyle = '#000000';
-    context.fillRect(0, 0, size, size);
   }
 
   const opacity = Math.max(0, Math.min(1, settings.textOpacity));
-  context.fillStyle = useWhiteText
+  const textColor = useWhiteText
     ? `rgba(255, 255, 255, ${opacity})`
     : `rgba(0, 0, 0, ${opacity})`;
   context.textAlign = 'center';
   context.textBaseline = 'middle';
 
-  if (Array.isArray(pronunciation)) {
-    const segments = pronunciation.length > 0 ? pronunciation : [{ base: hanzi }];
-    const hasReadings = segments.some(
-      (segment) => segment.reading !== undefined && segment.reading.length > 0,
-    );
-    if (!hasReadings) {
-      const text = segments.map((segment) => segment.base).join('') || hanzi;
-      const fontSize = fitHanziFont(context, text, size, false, settings.maxFontSize);
-      context.font = `700 ${fontSize}px ${FONT_STACK}`;
-      context.fillText(text, size / 2, size / 2);
-      return canvas;
-    }
-
-    const layout = layoutFurigana(context, segments, size, settings.maxFontSize);
-    const startX = (size - layout.totalWidth) / 2;
-    const startY = (size - layout.totalHeight) / 2;
-    const readingCenterY = startY + layout.readingHeight / 2;
-    const baseCenterY =
-      startY + layout.readingHeight + layout.gap + layout.baseHeight / 2;
-    let x = startX;
-    for (const slot of layout.slots) {
-      const centerX = x + slot.width / 2;
-      context.font = layout.baseFont;
-      context.fillText(slot.base, centerX, baseCenterY);
-      if (slot.reading) {
-        context.font = layout.readingFont;
-        context.fillText(slot.reading, centerX, readingCenterY);
-      }
-      x += slot.width;
-    }
-    return canvas;
-  }
-
-  const pinyin = pronunciation;
-  const hasPronunciation = pinyin !== null && pinyin.length > 0;
-  const hanziFontSize = fitHanziFont(
-    context,
-    hanzi,
-    size,
-    hasPronunciation,
-    settings.maxFontSize,
+  const horizontalPadding =
+    typeof padding === 'number' ? padding : padding.horizontal;
+  const verticalPadding =
+    typeof padding === 'number' ? padding : padding.vertical;
+  const paddingXPixels = Math.round(
+    size * Math.max(0, Math.min(0.45, horizontalPadding)),
   );
-  if (hasPronunciation && pinyin !== null) {
-    const pinyinFontSize = fitPinyinFont(
-      context,
-      pinyin,
-      size,
-      hanziFontSize,
-      settings.maxFontSize,
-    );
-    context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
-    context.fillText(hanzi, size / 2, size * 0.75);
-    context.font = `400 ${pinyinFontSize}px ${FONT_STACK}`;
-    context.fillText(pinyin, size / 2, size * 0.25);
-  } else {
-    context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
-    context.fillText(hanzi, size / 2, size / 2);
+  const paddingYPixels = Math.round(
+    size * Math.max(0, Math.min(0.45, verticalPadding)),
+  );
+  const innerWidth = Math.max(4, size - paddingXPixels * 2);
+  const innerHeight = Math.max(4, size - paddingYPixels * 2);
+
+  const furiganaSegments = Array.isArray(pronunciation) ? pronunciation : null;
+  const furiganaHasReadings =
+    furiganaSegments?.some(
+      (segment) => segment.reading !== undefined && segment.reading.length > 0,
+    ) ?? false;
+  const plainFuriganaText = furiganaSegments
+    ? furiganaSegments.map((segment) => segment.base).join('') || hanzi
+    : hanzi;
+  const pinyin: string | null = furiganaSegments
+    ? null
+    : typeof pronunciation === 'string'
+      ? pronunciation
+      : null;
+  const hasPronunciation = pinyin !== null && pinyin.length > 0;
+  const furiganaLayout =
+    furiganaSegments && furiganaHasReadings
+      ? layoutFurigana(
+          context,
+          furiganaSegments.length > 0 ? furiganaSegments : [{ base: hanzi }],
+          innerWidth,
+          innerHeight,
+          settings.maxFontSize,
+        )
+      : null;
+  const baseText = furiganaSegments ? plainFuriganaText : hanzi;
+  const hanziFontSize = furiganaLayout
+    ? furiganaLayout.baseFontSize
+    : fitHanziFont(
+        context,
+        baseText,
+        innerWidth,
+        innerHeight,
+        hasPronunciation,
+        settings.maxFontSize,
+      );
+  const pinyinFontSize =
+    hasPronunciation && pinyin !== null
+      ? fitPinyinFont(
+          context,
+          pinyin,
+          innerWidth,
+          innerHeight,
+          hanziFontSize,
+          settings.maxFontSize,
+        )
+      : 0;
+  const draw = (text: string, x: number, y: number, fontSize: number) => {
+    if (textOnly && typeof context.strokeText === 'function') {
+      context.strokeStyle = 'rgba(0, 0, 0, 0.8)';
+      context.lineWidth = Math.max(1, fontSize * 0.08);
+      context.lineJoin = 'round';
+      context.strokeText(text, x, y);
+    }
+    context.fillText(text, x, y);
+  };
+  for (let frame = 0; frame < frameCount; frame++) {
+    const top = frame * size;
+    if (!textOnly) {
+      if (settings.keepTextures && background) {
+        context.imageSmoothingEnabled = false;
+        if (frameCount > 1 && layout) {
+          context.drawImage(
+            background,
+            0,
+            frame * layout.frameHeight,
+            layout.frameWidth,
+            layout.frameHeight,
+            0,
+            top,
+            size,
+            size,
+          );
+        } else {
+          context.drawImage(background, 0, top, size, size);
+        }
+      } else {
+        context.fillStyle = '#000000';
+        context.fillRect(0, top, size, size);
+      }
+    }
+    context.fillStyle = textColor;
+    const centerX = size / 2;
+    const centerY = top + size / 2;
+    if (furiganaLayout) {
+      const startX = centerX - furiganaLayout.totalWidth / 2;
+      const startY = centerY - furiganaLayout.totalHeight / 2;
+      const readingCenterY = startY + furiganaLayout.readingHeight / 2;
+      const baseCenterY =
+        startY +
+        furiganaLayout.readingHeight +
+        furiganaLayout.gap +
+        furiganaLayout.baseHeight / 2;
+      let x = startX;
+      for (const slot of furiganaLayout.slots) {
+        const slotCenterX = x + slot.width / 2;
+        context.font = furiganaLayout.baseFont;
+        draw(slot.base, slotCenterX, baseCenterY, furiganaLayout.baseFontSize);
+        if (slot.reading) {
+          context.font = furiganaLayout.readingFont;
+          draw(
+            slot.reading,
+            slotCenterX,
+            readingCenterY,
+            furiganaLayout.readingFontSize,
+          );
+        }
+        x += slot.width;
+      }
+    } else if (hasPronunciation && pinyin !== null) {
+      context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
+      draw(baseText, centerX, centerY + innerHeight / 4, hanziFontSize);
+      context.font = `400 ${pinyinFontSize}px ${FONT_STACK}`;
+      draw(pinyin, centerX, centerY - innerHeight / 4, pinyinFontSize);
+    } else {
+      context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
+      draw(baseText, centerX, centerY, hanziFontSize);
+    }
   }
 
   return canvas;

@@ -32,6 +32,32 @@ export interface BlockEntry {
   hanziJapanese: string;
   textureBytes: Uint8Array;
   tintMask?: TextureTintMask;
+  textPadding?: number;
+  textPaddingX?: number;
+  textPaddingY?: number;
+  textOnly?: boolean;
+}
+
+export interface JavaModelOverride {
+  namespace: string;
+  relativePath: string;
+  textureNamespace?: string;
+  textureRelativePath?: string;
+  renderType?: string;
+  template?: 'torch' | 'cross';
+  json?: string;
+}
+
+export interface JavaBlockstateOverride {
+  namespace: string;
+  id: string;
+  json: string;
+}
+
+export interface JavaTextureCopy {
+  namespace: string;
+  relativePath: string;
+  bytes: Uint8Array;
 }
 
 export interface EditionAnalysis {
@@ -43,6 +69,10 @@ export interface EditionAnalysis {
   packFormat?: number;
   minEngineVersion?: [number, number, number];
   warnings: string[];
+  overlayBlocks?: BlockEntry[];
+  modelOverrides?: JavaModelOverride[];
+  blockstateOverrides?: JavaBlockstateOverride[];
+  textureCopies?: JavaTextureCopy[];
 }
 
 export interface JavaVersionInfo {
@@ -96,6 +126,7 @@ export interface Settings {
   textureSize: number;
   maxFontSize: number;
   textOpacity: number;
+  transformBlocks: boolean;
 }
 
 export interface GeneratedPack {
