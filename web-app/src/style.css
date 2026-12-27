@@ -990,6 +990,15 @@ body {
   overflow-wrap: anywhere;
 }
 
+.canvas-warning a {
+  display: inline-block;
+  margin: 7px 12px 0 0;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .warnings {
   margin-top: 14px;
   padding: 10px 12px;
