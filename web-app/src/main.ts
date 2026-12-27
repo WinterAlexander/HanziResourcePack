@@ -45,6 +45,7 @@ const elements = {
   scanStatus: byId<HTMLParagraphElement>('scan-status'),
   osButtons: byId<HTMLDivElement>('os-buttons'),
   packType: byId<HTMLSelectElement>('pack-type'),
+  pickerGuide: byId<HTMLElement>('picker-guide'),
   guideCards: byId<HTMLDivElement>('picker-guide-cards'),
   settingsPanel: byId<HTMLElement>('settings-panel'),
   outputPanel: byId<HTMLElement>('output-panel'),
@@ -492,6 +493,7 @@ function updateGenerateButton(): void {
 
 function renderInstallation(): void {
   const hasSelection = sourceFiles.length > 0;
+  elements.pickerGuide.hidden = hasSelection;
   elements.dropzone.hidden = hasSelection;
   elements.installation.hidden = !hasSelection;
   elements.installation.classList.toggle(
