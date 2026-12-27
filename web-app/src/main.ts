@@ -58,6 +58,7 @@ const elements = {
   chineseScript: byId<HTMLSelectElement>('chinese-script'),
   pronunciation: byId<HTMLSelectElement>('pronunciation'),
   hardMode: byId<HTMLInputElement>('hard-mode'),
+  transformBlocks: byId<HTMLInputElement>('transform-blocks'),
   textureSize: byId<HTMLInputElement>('texture-size'),
   maxFontSize: byId<HTMLInputElement>('max-font-size'),
   textOpacity: byId<HTMLInputElement>('text-opacity'),
@@ -447,6 +448,7 @@ function getSettings(): Settings {
     maxFontSize:
       Number.isFinite(maxFont) && maxFont > 0 ? clamp(Math.round(maxFont), 4, 2048) : 0,
     textOpacity: Number.isFinite(opacity) ? clamp(opacity / 100, 0, 1) : 1,
+    transformBlocks: elements.transformBlocks.checked,
   };
 }
 

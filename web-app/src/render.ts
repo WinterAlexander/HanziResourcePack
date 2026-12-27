@@ -182,6 +182,7 @@ export function renderBlockCanvas(
   offscreen = true,
   outputSize?: number,
   padding = 0,
+  textOnly = false,
 ): RenderCanvas {
   const size = Math.max(8, Math.round(outputSize ?? settings.textureSize));
   const canvas = createCanvas(size, offscreen);
@@ -190,7 +191,9 @@ export function renderBlockCanvas(
   context.clearRect(0, 0, size, size);
   let useWhiteText = true;
 
-  if (settings.keepTextures && background) {
+  if (textOnly) {
+    useWhiteText = true;
+  } else if (settings.keepTextures && background) {
     context.imageSmoothingEnabled = false;
     context.drawImage(background, 0, 0, size, size);
     useWhiteText = !isBackgroundLight(background);
@@ -216,6 +219,15 @@ export function renderBlockCanvas(
     hasPronunciation,
     settings.maxFontSize,
   );
+  const draw = (text: string, x: number, y: number, fontSize: number) => {
+    if (textOnly && typeof context.strokeText === 'function') {
+      context.strokeStyle = 'rgba(0, 0, 0, 0.8)';
+      context.lineWidth = Math.max(1, fontSize * 0.08);
+      context.lineJoin = 'round';
+      context.strokeText(text, x, y);
+    }
+    context.fillText(text, x, y);
+  };
   if (hasPronunciation && pinyin !== null) {
     const pinyinFontSize = fitPinyinFont(
       context,
@@ -225,12 +237,12 @@ export function renderBlockCanvas(
       settings.maxFontSize,
     );
     context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
-    context.fillText(hanzi, size / 2, size / 2 + innerSize / 4);
+    draw(hanzi, size / 2, size / 2 + innerSize / 4, hanziFontSize);
     context.font = `400 ${pinyinFontSize}px ${FONT_STACK}`;
-    context.fillText(pinyin, size / 2, size / 2 - innerSize / 4);
+    draw(pinyin, size / 2, size / 2 - innerSize / 4, pinyinFontSize);
   } else {
     context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
-    context.fillText(hanzi, size / 2, size / 2);
+    draw(hanzi, size / 2, size / 2, hanziFontSize);
   }
 
   return canvas;

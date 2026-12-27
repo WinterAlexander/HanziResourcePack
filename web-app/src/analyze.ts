@@ -17,6 +17,7 @@ import type {
   TranslationResolution,
   JavaModelOverride,
   JavaBlockstateOverride,
+  JavaTextureCopy,
 } from './types';
 import type { JavaModelDefinition, JavaModelElement, ResourceLocation } from './parse';
 
@@ -40,6 +41,7 @@ interface JavaBlockstateRecord {
   id: string;
   models: ResourceLocation[];
   multipart: boolean;
+  source: string;
 }
 
 interface JavaBlockReference {
@@ -77,6 +79,7 @@ interface JavaTextureRenderMode {
 interface Context {
   javaTextures: Map<string, TextureRecord>;
   javaModels: Map<string, JavaModelDefinition>;
+  javaModelSources: Map<string, string>;
   javaBlockstates: Map<string, JavaBlockstateRecord>;
   javaAssetIndex?: JavaAssetIndex;
   javaLang: Map<string, Map<string, string>>;
@@ -371,10 +374,12 @@ function storeJavaModel(
   namespace: string,
   relativePath: string,
   model: JavaModelDefinition,
+  source: string,
 ): void {
   const key = `${namespace}:${relativePath}`;
   if (!ctx.javaModels.has(key)) {
     ctx.javaModels.set(key, model);
+    ctx.javaModelSources.set(key, source);
   }
 }
 
@@ -384,10 +389,11 @@ function storeJavaBlockstate(
   id: string,
   models: ResourceLocation[],
   multipart: boolean,
+  source: string,
 ): void {
   const key = `${namespace}:${id}`;
   if (!ctx.javaBlockstates.has(key)) {
-    ctx.javaBlockstates.set(key, { namespace, id, models, multipart });
+    ctx.javaBlockstates.set(key, { namespace, id, models, multipart, source });
   }
 }
 
@@ -657,7 +663,8 @@ async function processArchive(
     if (javaBlockstate) {
       const key = `${javaBlockstate.namespace}:${javaBlockstate.id}`;
       if (!ctx.javaBlockstates.has(key)) {
-        const definition = parse.parseJavaBlockstate(decodeText(zip.read(entry)));
+        const source = decodeText(zip.read(entry));
+        const definition = parse.parseJavaBlockstate(source);
         if (definition.models.length > 0) {
           storeJavaBlockstate(
             ctx,
@@ -665,6 +672,7 @@ async function processArchive(
             javaBlockstate.id,
             definition.models,
             definition.multipart,
+            source,
           );
         }
       }
@@ -674,9 +682,10 @@ async function processArchive(
     if (javaModel) {
       const key = `${javaModel.namespace}:${javaModel.relativePath}`;
       if (!ctx.javaModels.has(key)) {
-        const model = parse.parseJavaModel(decodeText(zip.read(entry)));
+        const source = decodeText(zip.read(entry));
+        const model = parse.parseJavaModel(source);
         if (model) {
-          storeJavaModel(ctx, javaModel.namespace, javaModel.relativePath, model);
+          storeJavaModel(ctx, javaModel.namespace, javaModel.relativePath, model, source);
         }
       }
       continue;
@@ -842,7 +851,8 @@ async function processLooseFile(
   if (javaBlockstate) {
     const key = `${javaBlockstate.namespace}:${javaBlockstate.id}`;
     if (!ctx.javaBlockstates.has(key)) {
-      const definition = parse.parseJavaBlockstate(await source.file.text());
+      const text = await source.file.text();
+      const definition = parse.parseJavaBlockstate(text);
       if (definition.models.length > 0) {
         storeJavaBlockstate(
           ctx,
@@ -850,6 +860,7 @@ async function processLooseFile(
           javaBlockstate.id,
           definition.models,
           definition.multipart,
+          text,
         );
       }
     }
@@ -859,9 +870,10 @@ async function processLooseFile(
   if (javaModel) {
     const key = `${javaModel.namespace}:${javaModel.relativePath}`;
     if (!ctx.javaModels.has(key)) {
-      const model = parse.parseJavaModel(await source.file.text());
+      const text = await source.file.text();
+      const model = parse.parseJavaModel(text);
       if (model) {
-        storeJavaModel(ctx, javaModel.namespace, javaModel.relativePath, model);
+        storeJavaModel(ctx, javaModel.namespace, javaModel.relativePath, model, text);
       }
     }
     return;
@@ -1317,6 +1329,131 @@ function isThinBlockstate(
   return hasThin;
 }
 
+function addVanillaTextureCopy(
+  ctx: Context,
+  namespace: string,
+  relativePath: string,
+  copies: Map<string, JavaTextureCopy>,
+): string | null {
+  const textureKey = `${namespace}:${relativePath}`;
+  let copy = copies.get(textureKey);
+  if (!copy) {
+    const record = ctx.javaTextures.get(textureKey);
+    if (!record) {
+      return null;
+    }
+    copy = { namespace, relativePath, bytes: record.bytes };
+    copies.set(textureKey, copy);
+  }
+  return `hanzi_vanilla:block/${namespace}/${relativePath}`;
+}
+
+function remapVanillaModelJson(
+  ctx: Context,
+  location: ResourceLocation,
+  copies: Map<string, JavaTextureCopy>,
+): string | null {
+  const key = `${location.namespace}:${location.path}`;
+  const source = ctx.javaModelSources.get(key);
+  if (!source) {
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(source.replace(/^\uFEFF/, ''));
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null;
+  }
+  const record = parsed as { textures?: unknown };
+  if (
+    !record.textures ||
+    typeof record.textures !== 'object' ||
+    Array.isArray(record.textures)
+  ) {
+    return null;
+  }
+  const textures = record.textures as Record<string, unknown>;
+  let changed = false;
+  for (const [name, value] of Object.entries(textures)) {
+    if (typeof value !== 'string' || value.startsWith('#')) {
+      continue;
+    }
+    const location = parse.parseModelTexturePath(value);
+    if (!location) {
+      continue;
+    }
+    const copyRef = addVanillaTextureCopy(
+      ctx,
+      location.namespace,
+      location.relativePath,
+      copies,
+    );
+    if (copyRef) {
+      textures[name] = copyRef;
+      changed = true;
+    }
+  }
+  return changed ? `${JSON.stringify(parsed, null, 2)}\n` : null;
+}
+
+function parseVariantCondition(key: string): Record<string, string> | undefined {
+  const trimmed = key.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const condition: Record<string, string> = {};
+  for (const part of trimmed.split(',')) {
+    const separator = part.indexOf('=');
+    if (separator <= 0) {
+      continue;
+    }
+    const property = part.slice(0, separator).trim();
+    const value = part.slice(separator + 1).trim();
+    if (property && value) {
+      condition[property] = value;
+    }
+  }
+  return Object.keys(condition).length > 0 ? condition : undefined;
+}
+
+function buildOverlayBlockstateJson(
+  source: string,
+  overlayModelReference: string,
+): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(source.replace(/^\uFEFF/, ''));
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null;
+  }
+  const record = parsed as { variants?: unknown; multipart?: unknown };
+  const parts: unknown[] = [];
+  if (Array.isArray(record.multipart)) {
+    for (const part of record.multipart) {
+      parts.push(part);
+    }
+  } else if (
+    record.variants &&
+    typeof record.variants === 'object' &&
+    !Array.isArray(record.variants)
+  ) {
+    for (const [key, value] of Object.entries(record.variants as Record<string, unknown>)) {
+      const when = parseVariantCondition(key);
+      parts.push(when ? { when, apply: value } : { apply: value });
+    }
+  } else {
+    return null;
+  }
+  parts.push({ apply: { model: overlayModelReference } });
+  return `${JSON.stringify({ multipart: parts }, null, 2)}\n`;
+}
+
 function findAssociatedTranslation(
   record: TextureRecord,
   lang: Map<string, Map<string, string>>,
@@ -1347,6 +1484,8 @@ function buildBlocks(
   overrides?: JavaLangOverrides,
   modelOverrides?: Map<string, JavaModelOverride>,
   blockstateOverrides?: Map<string, JavaBlockstateOverride>,
+  textureCopies?: Map<string, JavaTextureCopy>,
+  overlayBlocks?: BlockEntry[],
 ): BlockEntry[] {
   const blocks: BlockEntry[] = [];
   const bedrockLang = new Map<string, string>();
@@ -1436,28 +1575,28 @@ function buildBlocks(
         if (blockstateOverrides?.has(overrideKey)) {
           continue;
         }
-        let background: Uint8Array | null = null;
+        const relativePath = `hanzi_overlays/${blockstate.id}`;
+        const modelRelativePath = `block/${relativePath}`;
+        const modelReference = `${blockstate.namespace}:${modelRelativePath}`;
+        const blockstateJson = buildOverlayBlockstateJson(blockstate.source, modelReference);
+        if (!blockstateJson) {
+          continue;
+        }
         for (const modelLocation of blockstate.models) {
-          const usage = index.modelUsages.get(
-            `${modelLocation.namespace}:${modelLocation.path}`,
+          const remapped = remapVanillaModelJson(
+            ctx,
+            modelLocation,
+            textureCopies ?? new Map(),
           );
-          if (!usage) {
-            continue;
-          }
-          for (const textureKey of usage.textureKeys) {
-            const record = ctx.javaTextures.get(textureKey);
-            if (record) {
-              background = record.bytes;
-              break;
-            }
-          }
-          if (background) {
-            break;
+          if (remapped !== null) {
+            modelOverrides?.set(`${modelLocation.namespace}:${modelLocation.path}`, {
+              namespace: modelLocation.namespace,
+              relativePath: modelLocation.path,
+              json: remapped,
+            });
           }
         }
-        const relativePath = `hanzi_overrides/${blockstate.id}`;
-        const modelRelativePath = `block/${relativePath}`;
-        blocks.push({
+        overlayBlocks?.push({
           key: `java:override:${blockstate.namespace}:${blockstate.id}`,
           edition: 'java',
           namespace: blockstate.namespace,
@@ -1465,19 +1604,21 @@ function buildBlocks(
           baseName: blockstate.id,
           hanzi: simplified ?? traditional ?? '',
           hanziTraditional: traditional ?? simplified ?? '',
-          textureBytes: background ?? new Uint8Array(),
+          textureBytes: new Uint8Array(),
+          textPadding: PARTIAL_BLOCK_PADDING,
+          textOnly: true,
         });
         modelOverrides?.set(`${blockstate.namespace}:${modelRelativePath}`, {
           namespace: blockstate.namespace,
           relativePath: modelRelativePath,
           textureNamespace: blockstate.namespace,
           textureRelativePath: relativePath,
+          template: 'cross',
         });
         blockstateOverrides?.set(overrideKey, {
           namespace: blockstate.namespace,
           id: blockstate.id,
-          modelNamespace: blockstate.namespace,
-          modelRelativePath,
+          json: blockstateJson,
         });
       }
     }
@@ -1530,12 +1671,16 @@ function buildEditionAnalysis(
 ): EditionAnalysis {
   const modelOverrides = new Map<string, JavaModelOverride>();
   const blockstateOverrides = new Map<string, JavaBlockstateOverride>();
+  const textureCopies = new Map<string, JavaTextureCopy>();
+  const overlayBlocks: BlockEntry[] = [];
   const blocks = buildBlocks(
     edition,
     ctx,
     overrides,
     modelOverrides,
     blockstateOverrides,
+    textureCopies,
+    overlayBlocks,
   );
   const warnings: string[] = [];
   if (edition === 'java') {
@@ -1563,9 +1708,11 @@ function buildEditionAnalysis(
       versionId: ctx.javaVersionId ?? desiredVersionOf(ctx),
       packFormat: ctx.packFormat,
       warnings,
+      overlayBlocks: overlayBlocks.length > 0 ? overlayBlocks : undefined,
       modelOverrides: modelOverrides.size > 0 ? [...modelOverrides.values()] : undefined,
       blockstateOverrides:
         blockstateOverrides.size > 0 ? [...blockstateOverrides.values()] : undefined,
+      textureCopies: textureCopies.size > 0 ? [...textureCopies.values()] : undefined,
     };
   }
 
@@ -1790,6 +1937,7 @@ export async function analyzeSources(
   const ctx: Context = {
     javaTextures: new Map(),
     javaModels: new Map(),
+    javaModelSources: new Map(),
     javaBlockstates: new Map(),
     javaLang: new Map(),
     javaLangTw: new Map(),

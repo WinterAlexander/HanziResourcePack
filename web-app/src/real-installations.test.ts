@@ -18,6 +18,7 @@ const SETTINGS: Settings = {
   textureSize: 64,
   maxFontSize: 0,
   textOpacity: 1,
+  transformBlocks: false,
 };
 
 function lazySource(root: string, absolutePath: string): SourceFile {
@@ -209,15 +210,31 @@ describe.skipIf(!hasRealPrism)('real Prism Launcher installation', () => {
       const blocks = new Map(
         (result.editions.java?.blocks ?? []).map((block) => [block.relativePath, block]),
       );
+      const overlays = new Map(
+        (result.editions.java?.overlayBlocks ?? []).map((block) => [
+          block.relativePath,
+          block,
+        ]),
+      );
       expect(blocks.get('stone_pillar_side')?.hanzi).toBe('粗石柱');
       expect(blocks.get('stone_pillar_end')?.hanzi).toBe('粗石柱');
       expect(blocks.get('wood/planks_canopy_0')?.hanzi).toBe('苍穹木板');
       expect(blocks.get('cracked_castle_brick_stairs')?.textPadding).toBeGreaterThan(0);
       expect(blocks.get('glass')?.textPadding).toBeUndefined();
       expect(blocks.has('glass_pane_top')).toBe(false);
-      expect(blocks.get('hanzi_overrides/canopy_banister')?.hanzi).toBe('苍穹木栏杆');
-      expect(blocks.get('hanzi_overrides/wrought_iron_fence')?.hanzi).toBe('锻铁栅栏');
-      expect(blocks.get('hanzi_overrides/white_candle')?.hanzi).toBe('白色蜡烛');
+      expect(overlays.get('hanzi_overlays/canopy_banister')?.hanzi).toBe('苍穹木栏杆');
+      expect(overlays.get('hanzi_overlays/canopy_fence')?.hanzi).toBe('苍穹木栅栏');
+      expect(overlays.get('hanzi_overlays/wrought_iron_fence')?.hanzi).toBe('锻铁栅栏');
+      expect(overlays.get('hanzi_overlays/white_candle')?.hanzi).toBe('白色蜡烛');
+      expect(overlays.get('hanzi_overlays/chain')?.hanzi).toBe('锁链');
+      expect(overlays.get('hanzi_overlays/canopy_banister')?.textOnly).toBe(true);
+      expect(
+        result.editions.java?.textureCopies?.some(
+          (copy) =>
+            copy.namespace === 'twilightforest' &&
+            copy.relativePath === 'wood/planks_canopy_0',
+        ),
+      ).toBe(true);
       expect(
         result.editions.java?.blockstateOverrides?.some(
           (override) =>
