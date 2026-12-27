@@ -17,6 +17,9 @@
   --good-soft: #dff0e3;
   --warn: #875816;
   --warn-soft: #faefd3;
+  --error: #8f1d17;
+  --error-soft: #fbe1de;
+  --error-border: #c53a2f;
   --surface-subtle: rgba(255, 255, 255, 0.68);
   --surface-card: rgba(255, 255, 255, 0.84);
   --surface-strong: rgba(255, 255, 255, 0.92);
@@ -976,17 +979,22 @@ body {
   image-rendering: pixelated;
 }
 
-.warnings.canvas-warning {
+.canvas-error {
   margin: 0 0 20px;
   padding: 12px 16px;
+  border: 1px solid var(--error-border);
+  border-radius: 10px;
+  background: var(--error-soft);
+  color: var(--error);
+  font-size: 0.8rem;
 }
 
-.canvas-warning p {
+.canvas-error p {
   margin: 0;
   line-height: 1.55;
 }
 
-.canvas-warning code {
+.canvas-error code {
   padding: 1px 4px;
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.55);
@@ -995,14 +1003,14 @@ body {
   overflow-wrap: anywhere;
 }
 
-.canvas-warning .canvas-warning-links {
+.canvas-error .canvas-error-links {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 18px;
   margin-top: 8px;
 }
 
-.canvas-warning a {
+.canvas-error a {
   color: inherit;
   font-weight: 700;
   text-decoration: underline;
