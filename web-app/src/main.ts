@@ -50,8 +50,6 @@ const elements = {
   outputPanel: byId<HTMLElement>('output-panel'),
   canvasWarning: byId<HTMLDivElement>('canvas-warning'),
   packName: byId<HTMLInputElement>('pack-name'),
-  javaVersionField: byId<HTMLDivElement>('java-version-field'),
-  javaVersion: byId<HTMLSelectElement>('java-version'),
   packTranslationsField: byId<HTMLFieldSetElement>('pack-translations-field'),
   packTranslations: byId<HTMLDivElement>('pack-translations'),
   chineseScript: byId<HTMLSelectElement>('chinese-script'),
@@ -379,6 +377,8 @@ interface PreviewItem {
 
 let sourceFiles: SourceFile[] = [];
 let installationName = '';
+let installationVersions: JavaVersionInfo[] = [];
+let installationHasBedrock = false;
 let analysis: AnalysisResult | null = null;
 let selectedResourcePacks = new Set<string>();
 let translationConflicts: TranslationConflict[] = [];
@@ -465,44 +465,7 @@ function updateOpacityOutput(): void {
   elements.opacityOutput.textContent = `${Number.isFinite(value) ? Math.round(value) : 100}%`;
 }
 
-function formatVersionWithNamespaces(
-  version: string,
-  namespaces: string[] | undefined,
-): string {
-  if (!namespaces || namespaces.length === 0) {
-    return version;
-  }
-  return `${version} — ${namespaces.join(', ')}`;
-}
 
-function updateJavaVersionControl(result: AnalysisResult): void {
-  const versions = result.javaVersions;
-  if (versions.length === 0) {
-    elements.javaVersionField.hidden = true;
-    elements.javaVersion.replaceChildren();
-    return;
-  }
-  if (selectedJavaVersion && !versions.includes(selectedJavaVersion)) {
-    selectedJavaVersion = null;
-  }
-  const details = new Map<string, JavaVersionInfo>(
-    result.javaVersionDetails.map((item) => [item.version, item]),
-  );
-  const chosen = selectedJavaVersion ?? result.editions.java?.versionId ?? versions[0];
-  elements.javaVersionField.hidden = false;
-  elements.javaVersion.replaceChildren(
-    ...versions.map((version) => {
-      const option = document.createElement('option');
-      option.value = version;
-      option.textContent = formatVersionWithNamespaces(
-        version,
-        details.get(version)?.namespaces,
-      );
-      return option;
-    }),
-  );
-  elements.javaVersion.value = versions.includes(chosen) ? chosen : versions[0];
-}
 
 function updatePackFormatHint(): void {
   const detected = analysis?.editions.java?.packFormat;
@@ -560,6 +523,38 @@ function renderInstallation(): void {
     return;
   }
   elements.installationName.textContent = installationName || 'Selected files';
+  if (installationVersions.length > 0) {
+    for (const detail of installationVersions) {
+      const selected = detail.version === selectedJavaVersion;
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.className = 'installation-version';
+      option.classList.toggle('is-selected', selected);
+      option.setAttribute('aria-pressed', String(selected));
+      option.disabled = analyzing || generating;
+      const head = document.createElement('span');
+      head.className = 'installation-version-head';
+      const version = document.createElement('strong');
+      version.textContent = `Minecraft ${detail.version}`;
+      head.append(version);
+      if (selected) {
+        const check = document.createElement('span');
+        check.className = 'installation-check';
+        check.setAttribute('aria-hidden', 'true');
+        check.textContent = '✓';
+        head.append(check);
+      }
+      const namespaces = document.createElement('span');
+      namespaces.className = 'namespaces';
+      namespaces.textContent = `Namespaces: ${
+        detail.namespaces.length > 0 ? detail.namespaces.join(', ') : 'none'
+      }`;
+      option.append(head, namespaces);
+      option.addEventListener('click', () => chooseJavaVersion(detail.version));
+      elements.installationVersions.append(option);
+    }
+    return;
+  }
   if (analyzing) {
     const status = document.createElement('p');
     status.className = 'installation-empty';
@@ -567,41 +562,57 @@ function renderInstallation(): void {
     elements.installationVersions.append(status);
     return;
   }
-  if (!analysis) {
-    const status = document.createElement('p');
-    status.className = 'installation-empty';
-    status.textContent = 'No Minecraft versions detected.';
-    elements.installationVersions.append(status);
-    return;
-  }
-  const details = analysis.javaVersionDetails;
-  if (details.length > 0) {
-    for (const detail of details) {
-      const row = document.createElement('div');
-      row.className = 'installation-version';
-      const version = document.createElement('strong');
-      version.textContent = `Minecraft ${detail.version}`;
-      const namespaces = document.createElement('p');
-      namespaces.className = 'namespaces';
-      namespaces.textContent = `Namespaces: ${
-        detail.namespaces.length > 0 ? detail.namespaces.join(', ') : 'none'
-      }`;
-      row.append(version, namespaces);
-      elements.installationVersions.append(row);
-    }
-  } else if (analysis.editions.bedrock) {
+  if (installationHasBedrock) {
     const row = document.createElement('div');
-    row.className = 'installation-version';
+    row.className = 'installation-version is-static';
     const version = document.createElement('strong');
     version.textContent = 'Bedrock Edition';
     row.append(version);
     elements.installationVersions.append(row);
-  } else {
-    const status = document.createElement('p');
-    status.className = 'installation-empty';
-    status.textContent = 'No Minecraft versions detected.';
-    elements.installationVersions.append(status);
+    return;
   }
+  const status = document.createElement('p');
+  status.className = 'installation-empty';
+  status.textContent = 'No Minecraft versions detected.';
+  elements.installationVersions.append(status);
+}
+
+function updateSection1Readiness(): boolean {
+  const versions = installationVersions.map((detail) => detail.version);
+  if (versions.length === 0) {
+    section1Complete = true;
+    return true;
+  }
+  if (versions.length === 1) {
+    if (!selectedJavaVersion || !versions.includes(selectedJavaVersion)) {
+      selectedJavaVersion = versions[0];
+    }
+    section1Complete = true;
+    return true;
+  }
+  if (!selectedJavaVersion || !versions.includes(selectedJavaVersion)) {
+    selectedJavaVersion = null;
+    section1Complete = false;
+    return false;
+  }
+  section1Complete = true;
+  return true;
+}
+
+function chooseJavaVersion(version: string): void {
+  if (generating || analyzing) {
+    return;
+  }
+  selectedJavaVersion = version;
+  renderInstallation();
+  if (analysis && analysis.editions.java?.versionId === version) {
+    updateSection1Readiness();
+    elements.scanStatus.textContent = '';
+    updateGenerateButton();
+    renderInstallation();
+    return;
+  }
+  void runAnalysis();
 }
 
 function renderResourcePackControls(): void {
@@ -1015,6 +1026,8 @@ function clearSources(): void {
   }
   sourceFiles = [];
   installationName = '';
+  installationVersions = [];
+  installationHasBedrock = false;
   selectedResourcePacks = new Set<string>();
   translationConflicts = [];
   analysisToken++;
@@ -1024,8 +1037,6 @@ function clearSources(): void {
   section1Complete = false;
   packFormatTouched = false;
   analyzing = false;
-  elements.javaVersionField.hidden = true;
-  elements.javaVersion.replaceChildren();
   elements.packTranslationsField.hidden = true;
   elements.packTranslations.replaceChildren();
   elements.translationError.hidden = true;
@@ -1102,6 +1113,8 @@ async function runAnalysis(): Promise<void> {
       return;
     }
     analysis = result;
+    installationVersions = result.javaVersionDetails;
+    installationHasBedrock = Boolean(result.editions.bedrock);
     const availablePackIds = new Set(result.resourcePacks.map((pack) => pack.id));
     for (const id of [...selectedResourcePacks]) {
       if (!availablePackIds.has(id)) {
@@ -1115,9 +1128,8 @@ async function runAnalysis(): Promise<void> {
       [...selectedResourcePacks],
       script,
     ).conflicts;
-    section1Complete = true;
+    const ready = updateSection1Readiness();
     analyzing = false;
-    updateJavaVersionControl(result);
     renderResourcePackControls();
     renderTranslationError();
     renderInstallation();
@@ -1126,7 +1138,7 @@ async function runAnalysis(): Promise<void> {
         selectedEditions.add(edition);
       }
     }
-    elements.scanStatus.textContent = '';
+    elements.scanStatus.textContent = ready ? '' : 'Select a Minecraft version to continue.';
     renderAnalysisSummary();
     renderGlobalWarnings();
     if (!packFormatTouched) {
@@ -1389,13 +1401,6 @@ elements.hardMode.addEventListener('change', schedulePreviewRender);
 elements.javaPackFormat.addEventListener('input', () => {
   packFormatTouched = true;
   updatePackFormatHint();
-});
-
-elements.javaVersion.addEventListener('change', () => {
-  selectedJavaVersion = elements.javaVersion.value || null;
-  if (sourceFiles.length > 0) {
-    void runAnalysis();
-  }
 });
 
 elements.osButtons.addEventListener('click', (event) => {

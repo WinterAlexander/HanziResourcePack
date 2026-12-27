@@ -645,10 +645,50 @@ body {
 }
 
 .installation-version {
+  width: 100%;
+  display: grid;
+  gap: 2px;
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: #fff;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.installation-version:hover:not(:disabled):not(.is-static),
+.installation-version:focus-visible {
+  border-color: var(--accent);
+  background: #fffaf8;
+}
+
+.installation-version:focus-visible {
+  outline: 3px solid rgba(var(--accent-rgb), 0.25);
+  outline-offset: 2px;
+}
+
+.installation-version:disabled {
+  cursor: default;
+}
+
+.installation-version.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.installation-version.is-static {
+  cursor: default;
+}
+
+.installation-version-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
 }
 
 .installation-version strong {
@@ -656,7 +696,16 @@ body {
   font-size: 0.84rem;
 }
 
+.installation-check {
+  flex: 0 0 auto;
+  color: var(--accent);
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
 .installation-version .namespaces {
+  display: block;
   margin: 3px 0 0;
   font-size: 0.76rem;
 }
@@ -889,8 +938,7 @@ body {
   align-items: start;
 }
 
-.variant-grid,
-.version-field {
+.variant-grid {
   margin-top: 14px;
 }
 
