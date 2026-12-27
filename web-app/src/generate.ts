@@ -41,6 +41,29 @@ function sanitizeFilename(name: string): string {
     .slice(0, 96);
 }
 
+function packDescription(settings: Settings): string {
+  const parts = [
+    settings.script === 'traditional' ? 'Traditional Chinese' : 'Simplified Chinese',
+    settings.pronunciation === 'bopomofo'
+      ? 'Bopomofo'
+      : settings.pronunciation === 'none'
+        ? 'No pronunciation'
+        : 'Pinyin',
+  ];
+  if (!settings.keepTextures) {
+    parts.push('Hard mode');
+  }
+  parts.push(`${settings.textureSize}px`);
+  const opacity = Math.round(settings.textOpacity * 100);
+  if (opacity !== 100) {
+    parts.push(`Text opacity ${opacity}%`);
+  }
+  if (settings.maxFontSize > 0) {
+    parts.push(`Max font ${settings.maxFontSize}px`);
+  }
+  return `${settings.packName} - ${parts.join(', ')}`;
+}
+
 function makeUuid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -98,16 +121,17 @@ export async function generatePack(
       throw new Error('Could not detect Java pack format from the selected installation.');
     }
     const packFormat = Math.max(1, Math.floor(editionData.packFormat));
+    const description = packDescription(settings);
     const packSection =
       packFormat >= 65
         ? {
-            description: settings.packName,
+            description,
             min_format: packFormat,
             max_format: packFormat,
           }
         : {
             pack_format: packFormat,
-            description: settings.packName,
+            description,
           };
     const meta = { pack: packSection };
     files['pack.mcmeta'] = [strToU8(`${JSON.stringify(meta, null, 2)}\n`), { level: 6 }];
@@ -122,7 +146,7 @@ export async function generatePack(
       format_version: 2,
       header: {
         name: settings.packName,
-        description: settings.packName,
+        description: packDescription(settings),
         uuid: makeUuid(),
         version: [1, 0, 0],
         min_engine_version: editionData.minEngineVersion,

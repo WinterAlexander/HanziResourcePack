@@ -272,6 +272,15 @@ body {
   line-height: 1.45;
 }
 
+.drop-hint-edge {
+  margin: -4px 0 15px;
+  padding: 8px 10px;
+  border: 1px solid #d8b56f;
+  border-radius: 10px;
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
 .drop-actions {
   display: flex;
   flex-wrap: wrap;
