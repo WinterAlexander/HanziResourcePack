@@ -1613,7 +1613,7 @@ function buildBlocks(
           relativePath: modelRelativePath,
           textureNamespace: blockstate.namespace,
           textureRelativePath: relativePath,
-          template: 'plus',
+          template: 'cross',
         });
         blockstateOverrides?.set(overrideKey, {
           namespace: blockstate.namespace,

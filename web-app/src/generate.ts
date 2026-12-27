@@ -174,47 +174,21 @@ export async function generatePack(
       const content =
         override.json ??
         JSON.stringify(
-          override.template === 'plus'
+          override.template === 'cross'
             ? {
-                ambientocclusion: false,
+                parent: 'minecraft:block/cross',
                 render_type: override.renderType ?? 'minecraft:cutout',
                 textures: {
-                  plus: `${override.textureNamespace}:block/${override.textureRelativePath}`,
+                  cross: `${override.textureNamespace}:block/${override.textureRelativePath}`,
                 },
-                elements: [
-                  {
-                    from: [0, 0, 8],
-                    to: [16, 16, 8],
-                    faces: {
-                      north: { uv: [0, 0, 16, 16], texture: '#plus' },
-                      south: { uv: [0, 0, 16, 16], texture: '#plus' },
-                    },
-                  },
-                  {
-                    from: [8, 0, 0],
-                    to: [8, 16, 16],
-                    faces: {
-                      west: { uv: [0, 0, 16, 16], texture: '#plus' },
-                      east: { uv: [0, 0, 16, 16], texture: '#plus' },
-                    },
-                  },
-                ],
               }
-            : override.template === 'cross'
-              ? {
-                  parent: 'minecraft:block/cross',
-                  render_type: override.renderType ?? 'minecraft:cutout',
-                  textures: {
-                    cross: `${override.textureNamespace}:block/${override.textureRelativePath}`,
-                  },
-                }
-              : {
-                  parent: 'minecraft:block/template_torch',
-                  ...(override.renderType ? { render_type: override.renderType } : {}),
-                  textures: {
-                    torch: `${override.textureNamespace}:block/${override.textureRelativePath}`,
-                  },
+            : {
+                parent: 'minecraft:block/template_torch',
+                ...(override.renderType ? { render_type: override.renderType } : {}),
+                textures: {
+                  torch: `${override.textureNamespace}:block/${override.textureRelativePath}`,
                 },
+              },
           null,
           2,
         ) + '\n';

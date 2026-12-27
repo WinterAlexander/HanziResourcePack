@@ -34,7 +34,7 @@ export interface JavaModelOverride {
   textureNamespace?: string;
   textureRelativePath?: string;
   renderType?: string;
-  template?: 'torch' | 'cross' | 'plus';
+  template?: 'torch' | 'cross';
   json?: string;
 }
 
