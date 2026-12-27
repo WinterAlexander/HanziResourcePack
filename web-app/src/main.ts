@@ -9,6 +9,7 @@ import {
   decodeImage,
   disposeImage,
   ensureFonts,
+  getTextureFrameLayout,
   renderBlockCanvas,
   resolveTextureSize,
 } from './render';
@@ -847,6 +848,7 @@ function renderPreviews(): void {
     const pronunciation = toPronunciation(hanzi, settings.pronunciation);
     const background = settings.keepTextures ? item.background : null;
     const outputSize = resolveTextureSize(item.block.textureBytes, settings.textureSize);
+    const layout = getTextureFrameLayout(item.block.textureBytes);
     const textPadding =
       item.block.textPaddingX !== undefined || item.block.textPaddingY !== undefined
         ? {
@@ -862,6 +864,8 @@ function renderPreviews(): void {
       false,
       outputSize,
       textPadding,
+      false,
+      layout,
     ) as HTMLCanvasElement;
     canvas.title = hanzi;
     item.canvasWrap.replaceChildren(canvas);

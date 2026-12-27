@@ -6,6 +6,7 @@ import {
   decodeImage,
   disposeImage,
   ensureFonts,
+  getTextureFrameLayout,
   renderBlockCanvas,
   resolveTextureSize,
 } from './render';
@@ -229,6 +230,7 @@ export async function generatePack(
     }
 
     const outputSize = resolveTextureSize(block.textureBytes, settings.textureSize);
+    const layout = getTextureFrameLayout(block.textureBytes);
     const textPadding =
       block.textPaddingX !== undefined || block.textPaddingY !== undefined
         ? {
@@ -245,6 +247,7 @@ export async function generatePack(
       outputSize,
       textPadding,
       block.textOnly ?? false,
+      layout,
     );
     if (background) {
       disposeImage(background);
