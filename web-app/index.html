@@ -63,7 +63,7 @@
       <header class="hero">
         <div class="hero-main">
           <h1 class="hero-title">
-            <span class="hero-title-mark" lang="zh">汉字</span> Resource Pack Generator
+            <span id="hero-title-mark" class="hero-title-mark" lang="zh">汉字</span> Resource Pack Generator
           </h1>
           <p class="lede">
             Generate Minecraft resource packs with chinese words to practice your chinese
@@ -208,10 +208,11 @@
 
             <div class="field-grid variant-grid">
               <div class="field">
-                <label for="chinese-script">Chinese text</label>
+                <label for="chinese-script">Language</label>
                 <select id="chinese-script">
-                  <option value="simplified">Simplified</option>
-                  <option value="traditional">Traditional</option>
+                  <option value="simplified">Chinese Simplified</option>
+                  <option value="traditional">Chinese Traditional</option>
+                  <option value="japanese">Japanese</option>
                 </select>
               </div>
               <div class="field">
@@ -219,7 +220,7 @@
                 <select id="pronunciation">
                   <option value="pinyin">Pinyin</option>
                   <option value="bopomofo">Bopomofo (Zhuyin)</option>
-                  <option value="none">None</option>
+                  <option value="none">No pronunciation</option>
                 </select>
               </div>
             </div>

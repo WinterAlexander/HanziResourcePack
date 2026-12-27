@@ -1,0 +1,240 @@
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { analyzeSources } from './analyze';
+import { generatePack } from './generate';
+import { toJapaneseFurigana, toJapaneseRomaji, parseFuriganaHtml } from './japanese';
+import { renderBlockCanvas } from './render';
+import type { AnalysisResult, Settings, SourceFile } from './types';
+
+const TEXTURE = strToU8('not-a-real-png');
+const JA_JAVA_LANG = JSON.stringify({
+  'block.minecraft.stone': '石',
+  'block.minecraft.dirt': '土',
+});
+const ZH_JAVA_LANG = JSON.stringify({
+  'block.minecraft.stone': '石头',
+  'block.minecraft.dirt': '泥土',
+});
+const JA_BEDROCK_LANG = 'tile.stone.name=石\ntile.dirt.name=土\n';
+
+const SETTINGS: Settings = {
+  packName: 'Test Pack',
+  script: 'japanese',
+  pronunciation: 'furigana',
+  keepTextures: false,
+  textureSize: 64,
+  maxFontSize: 0,
+  textOpacity: 1,
+};
+
+function makeZip(files: Record<string, string | Uint8Array>): Uint8Array {
+  const entries: Record<string, Uint8Array> = {};
+  for (const [path, content] of Object.entries(files)) {
+    entries[path] = typeof content === 'string' ? strToU8(content) : content;
+  }
+  return zipSync(entries, { level: 0 });
+}
+
+function fileSource(path: string, content: string | Uint8Array): SourceFile {
+  const bytes = typeof content === 'string' ? strToU8(content) : content;
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return {
+    path,
+    file: new File([buffer], path.slice(path.lastIndexOf('/') + 1)),
+    fromFolder: true,
+  };
+}
+
+function javaInstallation(includeChinese = true): SourceFile[] {
+  const assets: Record<string, string | Uint8Array> = {
+    'assets/minecraft/textures/block/stone.png': TEXTURE,
+    'assets/minecraft/textures/block/dirt.png': TEXTURE,
+    'assets/minecraft/lang/ja_jp.json': JA_JAVA_LANG,
+  };
+  if (includeChinese) {
+    assets['assets/minecraft/lang/zh_cn.json'] = ZH_JAVA_LANG;
+  }
+  return [
+    fileSource('.minecraft/versions/1.21.1/1.21.1.jar', makeZip(assets)),
+    fileSource(
+      '.minecraft/versions/1.21.1/1.21.1.json',
+      JSON.stringify({ id: '1.21.1', pack_version: { resource: 34 } }),
+    ),
+  ];
+}
+
+function bedrockInstallation(): SourceFile[] {
+  return [
+    fileSource(
+      'com.mojang/resource_packs/vanilla/manifest.json',
+      JSON.stringify({
+        format_version: 2,
+        header: {
+          name: 'vanilla',
+          description: 'Vanilla resources',
+          uuid: '00000000-0000-0000-0000-000000000001',
+          version: [1, 0, 0],
+          min_engine_version: [1, 21, 0],
+        },
+        modules: [
+          {
+            type: 'resources',
+            uuid: '00000000-0000-0000-0000-000000000002',
+            version: [1, 0, 0],
+          },
+        ],
+      }),
+    ),
+    fileSource('com.mojang/resource_packs/vanilla/textures/blocks/stone.png', TEXTURE),
+    fileSource('com.mojang/resource_packs/vanilla/texts/ja_JP.lang', JA_BEDROCK_LANG),
+  ];
+}
+
+async function analyze(sources: SourceFile[]): Promise<AnalysisResult> {
+  return analyzeSources(sources, () => {}, () => false);
+}
+
+interface FillCall {
+  text: string;
+  x: number;
+  y: number;
+  font: string;
+}
+
+class CapturingOffscreenCanvas {
+  calls: FillCall[] = [];
+
+  constructor(
+    public width: number,
+    public height: number,
+  ) {}
+
+  getContext(): unknown {
+    const calls = this.calls;
+    return {
+      clearRect() {},
+      drawImage() {},
+      fillRect() {},
+      fillText(text: string, x: number, y: number) {
+        calls.push({
+          text,
+          x,
+          y,
+          font: String(this.font ?? ''),
+        });
+      },
+      measureText(text: string) {
+        const size = Number(/(\d+)px/.exec(String(this.font ?? ''))?.[1] ?? 1);
+        return { width: text.length * size };
+      },
+    };
+  }
+
+  async convertToBlob(): Promise<Blob> {
+    return new Blob([TEXTURE], { type: 'image/png' });
+  }
+}
+
+describe('Japanese translations', () => {
+  it('loads ja_jp Java translations alongside Chinese ones', async () => {
+    const result = await analyze(javaInstallation());
+    const blocks = result.editions.java?.blocks ?? [];
+    const stone = blocks.find((block) => block.relativePath === 'stone');
+    expect(stone?.hanzi).toBe('石头');
+    expect(stone?.hanziJapanese).toBe('石');
+  });
+
+  it('loads ja_JP Bedrock translations', async () => {
+    const result = await analyze(bedrockInstallation());
+    const stone = result.editions.bedrock?.blocks.find(
+      (block) => block.relativePath === 'stone',
+    );
+    expect(stone?.hanziJapanese).toBe('石');
+  });
+
+  it('generates a Japanese Java pack with localized metadata', async () => {
+    const globalWithCanvas = globalThis as unknown as { OffscreenCanvas?: unknown };
+    const previous = globalWithCanvas.OffscreenCanvas;
+    globalWithCanvas.OffscreenCanvas = CapturingOffscreenCanvas;
+    try {
+      const analysis = await analyze(javaInstallation());
+      const generated = await generatePack(analysis, 'java', SETTINGS);
+      const archive = unzipSync(new Uint8Array(await generated.blob.arrayBuffer()));
+      const meta = JSON.parse(strFromU8(archive['pack.mcmeta'])) as {
+        pack: { description?: string };
+      };
+      expect(meta.pack.description).toBe(
+        'Test Pack - Japanese, Furigana, Hard mode, 64px',
+      );
+
+      const defaultNamed = await generatePack(analysis, 'java', {
+        ...SETTINGS,
+        packName: 'HanziResourcePack',
+        pronunciation: 'romaji',
+      });
+      expect(defaultNamed.filename).toBe('KanjiResourcePack-Java-1.21.1.zip');
+      const defaultArchive = unzipSync(new Uint8Array(await defaultNamed.blob.arrayBuffer()));
+      const defaultMeta = JSON.parse(strFromU8(defaultArchive['pack.mcmeta'])) as {
+        pack: { description?: string };
+      };
+      expect(defaultMeta.pack.description).toBe(
+        'KanjiResourcePack - Japanese, Romaji, Hard mode, 64px',
+      );
+    } finally {
+      globalWithCanvas.OffscreenCanvas = previous;
+    }
+  });
+});
+
+describe('Japanese pronunciation rendering', () => {
+  const globalWithCanvas = globalThis as unknown as { OffscreenCanvas?: unknown };
+  let originalOffscreenCanvas: unknown;
+
+  beforeAll(() => {
+    originalOffscreenCanvas = globalWithCanvas.OffscreenCanvas;
+    globalWithCanvas.OffscreenCanvas = CapturingOffscreenCanvas;
+  });
+
+  afterAll(() => {
+    globalWithCanvas.OffscreenCanvas = originalOffscreenCanvas;
+  });
+
+  it('converts Japanese text to romaji and aligned furigana segments', async () => {
+    expect(await toJapaneseRomaji('作業台')).toBe('sagyō dai');
+    expect(await toJapaneseFurigana('作業台')).toEqual([
+      { base: '作業', reading: 'さぎょう' },
+      { base: '台', reading: 'だい' },
+    ]);
+    expect(parseFuriganaHtml('石<ruby>作業<rp>(</rp><rt>さぎょう</rt><rp>)</rp></ruby>台')).toEqual([
+      { base: '石' },
+      { base: '作業', reading: 'さぎょう' },
+      { base: '台' },
+    ]);
+  });
+
+  it('centers each furigana reading over its kanji group', async () => {
+    const segments = await toJapaneseFurigana('作業台');
+    const canvas = renderBlockCanvas(
+      '作業台',
+      segments,
+      null,
+      SETTINGS,
+      true,
+      128,
+    ) as unknown as CapturingOffscreenCanvas;
+    const calls = canvas.calls;
+    for (const segment of segments) {
+      if (!segment.reading) {
+        continue;
+      }
+      const baseCall = calls.find((call) => call.text === segment.base);
+      const readingCall = calls.find((call) => call.text === segment.reading);
+      expect(baseCall).toBeDefined();
+      expect(readingCall).toBeDefined();
+      expect(readingCall?.x).toBeCloseTo(baseCall?.x ?? NaN);
+      expect(readingCall?.y).toBeLessThan(baseCall?.y ?? NaN);
+    }
+  });
+});

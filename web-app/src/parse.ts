@@ -1,11 +1,11 @@
-import type { ChineseScript } from './types';
+import type { Script } from './types';
 
 const JAVA_TEXTURE = /(?:^|\/)assets\/([^/]+)\/textures\/blocks?\/(.+)\.png$/i;
-const JAVA_LANG = /(?:^|\/)assets\/([^/]+)\/lang\/zh_(cn|tw)\.(?:json|lang)$/i;
+const JAVA_LANG = /(?:^|\/)assets\/([^/]+)\/lang\/(zh_(?:cn|tw)|ja_jp)\.(?:json|lang)$/i;
 const BEDROCK_TEXTURE = /(?:^|\/)textures\/blocks\/(.+)\.png$/i;
 const BEDROCK_BLOCKS_BRARCHIVE =
   /(?:^|\/)__brarchive\/textures\/blocks(?:\/[^/]+)*\.brarchive$/i;
-const BEDROCK_LANG = /(?:^|\/)texts\/zh_(cn|tw)\.lang$/i;
+const BEDROCK_LANG = /(?:^|\/)texts\/(zh_(?:cn|tw)|ja_jp)\.lang$/i;
 const ROOT_VERSION_JSON = /(?:^|\/)version\.json$/i;
 const VERSIONS_JSON = /(?:^|\/)versions\/([^/]+)\/[^/]+\.json$/i;
 const PRISM_VERSION_JSON = /(?:^|\/)libraries\/com\/mojang\/minecraft\/([^/]+)\/[^/]+\.json$/i;
@@ -197,17 +197,28 @@ export function getAssetObjectHash(path: string): string | null {
   return match ? match[1].toLowerCase() : null;
 }
 
+function scriptFromCode(code: string): Script {
+  const lower = code.toLowerCase();
+  if (lower === 'tw') {
+    return 'traditional';
+  }
+  return lower === 'jp' ? 'japanese' : 'simplified';
+}
+
 export function parseAssetIndex(text: string): {
   simplified?: string;
   traditional?: string;
+  japanese?: string;
 } {
-  const result: { simplified?: string; traditional?: string } = {};
+  const result: { simplified?: string; traditional?: string; japanese?: string } = {};
   try {
     const parsed = JSON.parse(text.replace(/^\uFEFF/, '')) as {
       objects?: Record<string, { hash?: unknown }>;
     };
     for (const [key, entry] of Object.entries(parsed.objects ?? {})) {
-      const match = key.match(/^(?:minecraft\/)?lang\/zh[_-]?(cn|tw)\.(?:json|lang)$/i);
+      const match = key.match(
+        /^(?:minecraft\/)?lang\/(?:zh[_-]?(cn|tw)|ja[_-]?(jp))\.(?:json|lang)$/i,
+      );
       if (!match || !entry || typeof entry.hash !== 'string') {
         continue;
       }
@@ -215,7 +226,7 @@ export function parseAssetIndex(text: string): {
       if (!/^[0-9a-f]{40}$/.test(hash)) {
         continue;
       }
-      const script = match[1].toLowerCase() === 'tw' ? 'traditional' : 'simplified';
+      const script = scriptFromCode(match[1] ?? match[2] ?? 'cn');
       result[script] = hash;
     }
   } catch {
@@ -242,23 +253,25 @@ export function matchJavaTexture(path: string): { namespace: string; relativePat
   return { namespace: match[1].toLowerCase(), relativePath: match[2] };
 }
 
-export function matchJavaLang(path: string): { namespace: string; script: ChineseScript } | null {
+export function matchJavaLang(path: string): { namespace: string; script: Script } | null {
   const match = path.match(JAVA_LANG);
   if (!match) {
     return null;
   }
+  const code = match[2].toLowerCase();
   return {
     namespace: match[1].toLowerCase(),
-    script: match[2].toLowerCase() === 'tw' ? 'traditional' : 'simplified',
+    script: scriptFromCode(code.endsWith('tw') ? 'tw' : code.endsWith('jp') ? 'jp' : 'cn'),
   };
 }
 
-export function matchBedrockLang(path: string): ChineseScript | null {
+export function matchBedrockLang(path: string): Script | null {
   const match = path.match(BEDROCK_LANG);
   if (!match) {
     return null;
   }
-  return match[1].toLowerCase() === 'tw' ? 'traditional' : 'simplified';
+  const code = match[1].toLowerCase();
+  return scriptFromCode(code.endsWith('tw') ? 'tw' : code.endsWith('jp') ? 'jp' : 'cn');
 }
 
 export function matchBedrockTexture(path: string): string | null {

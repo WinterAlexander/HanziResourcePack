@@ -7,7 +7,7 @@ import type {
   AnalysisResult,
   BedrockVersionInfo,
   BlockEntry,
-  ChineseScript,
+  Script,
   EditionAnalysis,
   JavaVersionInfo,
   ResourcePackTranslationInfo,
@@ -36,9 +36,11 @@ interface Context {
   javaTextures: Map<string, TextureRecord>;
   javaLang: Map<string, Map<string, string>>;
   javaLangTw: Map<string, Map<string, string>>;
+  javaLangJa: Map<string, Map<string, string>>;
   bedrockTextures: Map<string, TextureRecord>;
   bedrockLang: Map<string, BedrockLangRecord>;
   bedrockLangTw: Map<string, BedrockLangRecord>;
+  bedrockLangJa: Map<string, BedrockLangRecord>;
   bedrockLangFiles: number;
   versionFormats: Map<string, number>;
   versionAssetIndexes: Map<string, string>;
@@ -80,6 +82,7 @@ interface ProcessOptions {
 interface JavaLangOverrides {
   simplified: Map<string, Map<string, string>>;
   traditional: Map<string, Map<string, string>>;
+  japanese: Map<string, Map<string, string>>;
 }
 
 interface ResourcePackRecord {
@@ -87,6 +90,7 @@ interface ResourcePackRecord {
   name: string;
   simplified: Map<string, Map<string, string>>;
   traditional: Map<string, Map<string, string>>;
+  japanese: Map<string, Map<string, string>>;
 }
 
 interface TranslationState {
@@ -265,10 +269,10 @@ function matchResourcePackLanguagePath(path: string): {
   id: string;
   name: string;
   namespace: string;
-  script: ChineseScript;
+  script: Script;
 } | null {
   const match = path.match(
-    /(?:^|\/)resourcepacks\/([^/]+)\/assets\/([^/]+)\/lang\/zh_(cn|tw)\.json$/i,
+    /(?:^|\/)resourcepacks\/([^/]+)\/assets\/([^/]+)\/lang\/(zh_(?:cn|tw)|ja_jp)\.json$/i,
   );
   if (!match) {
     return null;
@@ -278,11 +282,12 @@ function matchResourcePackLanguagePath(path: string): {
   if (assetsIndex < 0) {
     return null;
   }
+  const code = match[3].toLowerCase();
   return {
     id: parse.normalizePath(path.slice(0, assetsIndex)).toLowerCase(),
     name: match[1],
     namespace: match[2].toLowerCase(),
-    script: match[3].toLowerCase() === 'tw' ? 'traditional' : 'simplified',
+    script: code.endsWith('tw') ? 'traditional' : code.endsWith('jp') ? 'japanese' : 'simplified',
   };
 }
 
@@ -472,12 +477,18 @@ function processBedrockBlocksBrarchiveBytes(
   return true;
 }
 
-function javaLangFor(ctx: Context, script: 'simplified' | 'traditional') {
-  return script === 'traditional' ? ctx.javaLangTw : ctx.javaLang;
+function javaLangFor(ctx: Context, script: Script) {
+  if (script === 'traditional') {
+    return ctx.javaLangTw;
+  }
+  return script === 'japanese' ? ctx.javaLangJa : ctx.javaLang;
 }
 
-function bedrockLangFor(ctx: Context, script: 'simplified' | 'traditional') {
-  return script === 'traditional' ? ctx.bedrockLangTw : ctx.bedrockLang;
+function bedrockLangFor(ctx: Context, script: Script) {
+  if (script === 'traditional') {
+    return ctx.bedrockLangTw;
+  }
+  return script === 'japanese' ? ctx.bedrockLangJa : ctx.bedrockLang;
 }
 
 async function processNestedArchive(
@@ -701,7 +712,7 @@ async function processArchive(
       id,
       ...parse.parseAssetIndex(decodeText(zip.read(entry))),
     }));
-    for (const script of ['simplified', 'traditional'] as const) {
+    for (const script of ['simplified', 'traditional', 'japanese'] as const) {
       const candidates = indexRecords.flatMap((record) => {
         const hash = record[script];
         return hash ? [{ id: record.id, hash }] : [];
@@ -782,14 +793,19 @@ function buildBlocks(
   const blocks: BlockEntry[] = [];
   const bedrockLang = new Map<string, string>();
   const bedrockLangTw = new Map<string, string>();
+  const bedrockLangJa = new Map<string, string>();
   const javaLang = overrides?.simplified ?? ctx.javaLang;
   const javaLangTw = overrides?.traditional ?? ctx.javaLangTw;
+  const javaLangJa = overrides?.japanese ?? ctx.javaLangJa;
   if (edition === 'bedrock') {
     for (const [key, record] of ctx.bedrockLang) {
       bedrockLang.set(key, record.value);
     }
     for (const [key, record] of ctx.bedrockLangTw) {
       bedrockLangTw.set(key, record.value);
+    }
+    for (const [key, record] of ctx.bedrockLangJa) {
+      bedrockLangJa.set(key, record.value);
     }
   }
   if (edition === 'java') {
@@ -808,7 +824,14 @@ function buildBlocks(
         javaLangTw,
         new Map(),
       );
-      if (!simplified && !traditional) {
+      const japanese = parse.findTranslation(
+        'java',
+        record.namespace,
+        record.relativePath,
+        javaLangJa,
+        new Map(),
+      );
+      if (!simplified && !traditional && !japanese) {
         continue;
       }
       const baseName = record.relativePath.includes('/')
@@ -820,8 +843,9 @@ function buildBlocks(
         namespace: record.namespace,
         relativePath: record.relativePath,
         baseName,
-        hanzi: simplified ?? traditional ?? '',
-        hanziTraditional: traditional ?? simplified ?? '',
+        hanzi: simplified ?? traditional ?? japanese ?? '',
+        hanziTraditional: traditional ?? simplified ?? japanese ?? '',
+        hanziJapanese: japanese ?? traditional ?? simplified ?? '',
         textureBytes: record.bytes,
       });
     }
@@ -841,7 +865,14 @@ function buildBlocks(
         new Map(),
         bedrockLangTw,
       );
-      if (!simplified && !traditional) {
+      const japanese = parse.findTranslation(
+        'bedrock',
+        'bedrock',
+        record.relativePath,
+        new Map(),
+        bedrockLangJa,
+      );
+      if (!simplified && !traditional && !japanese) {
         continue;
       }
       const baseName = record.relativePath.includes('/')
@@ -853,8 +884,9 @@ function buildBlocks(
         namespace: 'bedrock',
         relativePath: record.relativePath,
         baseName,
-        hanzi: simplified ?? traditional ?? '',
-        hanziTraditional: traditional ?? simplified ?? '',
+        hanzi: simplified ?? traditional ?? japanese ?? '',
+        hanziTraditional: traditional ?? simplified ?? japanese ?? '',
+        hanziJapanese: japanese ?? traditional ?? simplified ?? '',
         textureBytes: record.bytes,
         tintMask: record.tintMask,
       });
@@ -888,7 +920,7 @@ function buildEditionAnalysis(
     }
     if (ctx.javaTextures.size > 0 && blocks.length === 0) {
       warnings.push(
-        'Block textures were found, but none matched a zh_cn or zh_tw translation. Include the full installation folder so assets/indexes and assets/objects are available.',
+        'Block textures were found, but none matched a zh_cn, zh_tw, or ja_jp translation. Include the full installation folder so assets/indexes and assets/objects are available.',
       );
     }
     return {
@@ -905,11 +937,11 @@ function buildEditionAnalysis(
   if (ctx.bedrockTextures.size > 0 && blocks.length === 0) {
     if (ctx.bedrockLangFiles === 0) {
       warnings.push(
-        'Block textures were found, but no zh_CN.lang or zh_TW.lang files were included. Make sure the selected folder contains vanilla/texts/zh_CN.lang.',
+        'Block textures were found, but no zh_CN.lang, zh_TW.lang, or ja_JP.lang files were included. Make sure the selected folder contains vanilla/texts/ja_JP.lang.',
       );
     } else {
       warnings.push(
-        `Block textures were found, but none matched a Bedrock tile translation in the ${ctx.bedrockLangFiles} loaded zh_CN.lang/zh_TW.lang file${ctx.bedrockLangFiles === 1 ? '' : 's'}.`,
+        `Block textures were found, but none matched a Bedrock tile translation in the ${ctx.bedrockLangFiles} loaded zh_CN.lang/zh_TW.lang/ja_JP.lang file${ctx.bedrockLangFiles === 1 ? '' : 's'}.`,
       );
     }
   }
@@ -970,14 +1002,24 @@ function cloneLangMaps(
   return clone;
 }
 
+function packLanguageFor(
+  pack: ResourcePackRecord,
+  script: Script,
+): Map<string, Map<string, string>> {
+  if (script === 'traditional') {
+    return pack.traditional;
+  }
+  return script === 'japanese' ? pack.japanese : pack.simplified;
+}
+
 function overlayLangMaps(
   base: Map<string, Map<string, string>>,
   packs: ResourcePackRecord[],
-  script: ChineseScript,
+  script: Script,
 ): Map<string, Map<string, string>> {
   const effective = cloneLangMaps(base);
   for (const pack of packs) {
-    const source = script === 'traditional' ? pack.traditional : pack.simplified;
+    const source = packLanguageFor(pack, script);
     for (const [namespace, incoming] of source) {
       let target = effective.get(namespace);
       if (!target) {
@@ -994,14 +1036,14 @@ function overlayLangMaps(
 
 function findTranslationConflicts(
   packs: ResourcePackRecord[],
-  script: ChineseScript,
+  script: Script,
 ): TranslationConflict[] {
   const grouped = new Map<
     string,
     { key: string; values: Map<string, Set<string>> }
   >();
   for (const pack of packs) {
-    const source = script === 'traditional' ? pack.traditional : pack.simplified;
+    const source = packLanguageFor(pack, script);
     for (const [namespace, entries] of source) {
       for (const [key, value] of entries) {
         const compound = `${namespace}\u0000${key}`;
@@ -1095,7 +1137,7 @@ async function scanZipNamespaces(
 export function applyResourcePackTranslations(
   result: AnalysisResult,
   selectedPackIds: string[],
-  script: ChineseScript,
+  script: Script,
 ): TranslationResolution {
   const state = translationStates.get(result);
   if (!state) {
@@ -1108,6 +1150,7 @@ export function applyResourcePackTranslations(
     result.editions.java = buildEditionAnalysis('java', state.ctx, {
       simplified: overlayLangMaps(state.ctx.javaLang, packs, 'simplified'),
       traditional: overlayLangMaps(state.ctx.javaLangTw, packs, 'traditional'),
+      japanese: overlayLangMaps(state.ctx.javaLangJa, packs, 'japanese'),
     });
   }
   return { conflicts };
@@ -1124,9 +1167,11 @@ export async function analyzeSources(
     javaTextures: new Map(),
     javaLang: new Map(),
     javaLangTw: new Map(),
+    javaLangJa: new Map(),
     bedrockTextures: new Map(),
     bedrockLang: new Map(),
     bedrockLangTw: new Map(),
+    bedrockLangJa: new Map(),
     bedrockLangFiles: 0,
     versionFormats: new Map(),
     versionAssetIndexes: new Map(),
@@ -1159,7 +1204,7 @@ export async function analyzeSources(
     id: string;
     name: string;
     namespace: string;
-    script: ChineseScript;
+    script: Script;
     source: SourceFile;
   }> = [];
   const bedrockManifestSources: SourceFile[] = [];
@@ -1371,6 +1416,7 @@ export async function analyzeSources(
         name,
         simplified: new Map(),
         traditional: new Map(),
+        japanese: new Map(),
       };
       resourcePackById.set(id, record);
     }
@@ -1397,7 +1443,7 @@ export async function analyzeSources(
           continue;
         }
         const parsed = parse.parseJavaLang(decodeText(zip.read(entry)));
-        const target = javaLang.script === 'traditional' ? record.traditional : record.simplified;
+        const target = packLanguageFor(record, javaLang.script);
         mergePackLanguage(target, javaLang.namespace, parsed);
       }
     } catch {
@@ -1412,7 +1458,7 @@ export async function analyzeSources(
       const text = await item.source.file.text();
       const parsed = parse.parseJavaLang(text);
       const record = ensureResourcePack(item.id, item.name);
-      const target = item.script === 'traditional' ? record.traditional : record.simplified;
+      const target = packLanguageFor(record, item.script);
       mergePackLanguage(target, item.namespace, parsed);
     } catch {
       // Ignore unreadable resource pack translation files.
@@ -1521,6 +1567,7 @@ export async function analyzeSources(
       id: string;
       simplified?: string;
       traditional?: string;
+      japanese?: string;
     }> = [];
     for (const [id, source] of indexById) {
       try {
@@ -1530,7 +1577,7 @@ export async function analyzeSources(
         continue;
       }
     }
-    for (const script of ['simplified', 'traditional'] as const) {
+    for (const script of ['simplified', 'traditional', 'japanese'] as const) {
       const candidates = indexRecords.flatMap((record) => {
         const hash = record[script];
         return hash ? [{ id: record.id, hash }] : [];
@@ -1673,11 +1720,15 @@ export async function analyzeSources(
     ctx.javaTextures.size > 0 ||
     ctx.javaLang.size > 0 ||
     ctx.javaLangTw.size > 0 ||
+    ctx.javaLangJa.size > 0 ||
     ctx.javaBaseProcessed ||
     ctx.preferredVersions.size > 0 ||
     ctx.versionFormats.size > 0;
   const hasBedrockData =
-    ctx.bedrockTextures.size > 0 || ctx.bedrockLang.size > 0 || ctx.bedrockLangTw.size > 0;
+    ctx.bedrockTextures.size > 0 ||
+    ctx.bedrockLang.size > 0 ||
+    ctx.bedrockLangTw.size > 0 ||
+    ctx.bedrockLangJa.size > 0;
   if (hasJavaData && hasBedrockData) {
     throw new Error(
       'Mixed input detected: select either a Java installation or a Bedrock resource pack.',
@@ -1725,6 +1776,7 @@ export async function analyzeSources(
       name: record.name,
       hasSimplified: record.simplified.size > 0,
       hasTraditional: record.traditional.size > 0,
+      hasJapanese: record.japanese.size > 0,
     })),
   };
   translationStates.set(result, {

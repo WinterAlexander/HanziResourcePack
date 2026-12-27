@@ -1,6 +1,13 @@
 export type Edition = 'java' | 'bedrock';
-export type ChineseScript = 'simplified' | 'traditional';
-export type Pronunciation = 'pinyin' | 'bopomofo' | 'none';
+export type Script = 'simplified' | 'traditional' | 'japanese';
+/** @deprecated Use Script instead. Kept for backwards compatibility. */
+export type ChineseScript = Script;
+export type Pronunciation = 'pinyin' | 'bopomofo' | 'romaji' | 'furigana' | 'none';
+
+export interface FuriganaSegment {
+  base: string;
+  reading?: string;
+}
 
 export interface SourceFile {
   path: string;
@@ -22,6 +29,7 @@ export interface BlockEntry {
   baseName: string;
   hanzi: string;
   hanziTraditional: string;
+  hanziJapanese: string;
   textureBytes: Uint8Array;
   tintMask?: TextureTintMask;
 }
@@ -52,6 +60,7 @@ export interface ResourcePackTranslationInfo {
   name: string;
   hasSimplified: boolean;
   hasTraditional: boolean;
+  hasJapanese: boolean;
 }
 
 export interface TranslationConflict {
@@ -80,7 +89,7 @@ export interface AnalysisProgress {
 
 export interface Settings {
   packName: string;
-  script: ChineseScript;
+  script: Script;
   pronunciation: Pronunciation;
   keepTextures: boolean;
   textureSize: number;
