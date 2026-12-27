@@ -3,6 +3,10 @@ import type { Script } from './types';
 const JAVA_TEXTURE = /(?:^|\/)assets\/([^/]+)\/textures\/blocks?\/(.+)\.png$/i;
 const JAVA_TEXTURE_META =
   /(?:^|\/)assets\/([^/]+)\/textures\/blocks?\/(.+)\.png\.mcmeta$/i;
+const JAVA_CHEST_TEXTURE =
+  /(?:^|\/)assets\/([^/]+)\/textures\/entity\/chest\/(.+)\.png$/i;
+const JAVA_BED_TEXTURE =
+  /(?:^|\/)assets\/([^/]+)\/textures\/entity\/bed\/(.+)\.png$/i;
 const JAVA_LANG = /(?:^|\/)assets\/([^/]+)\/lang\/(zh_(?:cn|tw)|ja_jp)\.(?:json|lang)$/i;
 const JAVA_BLOCKSTATE = /(?:^|\/)assets\/([^/]+)\/blockstates\/(.+)\.json$/i;
 const JAVA_MODEL = /(?:^|\/)assets\/([^/]+)\/models\/(.+)\.json$/i;
@@ -191,10 +195,20 @@ export function isJavaTextureMetaPath(path: string): boolean {
   return JAVA_TEXTURE_META.test(path);
 }
 
+export function isJavaChestTexturePath(path: string): boolean {
+  return JAVA_CHEST_TEXTURE.test(path);
+}
+
+export function isJavaBedTexturePath(path: string): boolean {
+  return JAVA_BED_TEXTURE.test(path);
+}
+
 export function isRelevantAssetPath(path: string): boolean {
   return (
     isJavaTexturePath(path) ||
     isJavaTextureMetaPath(path) ||
+    isJavaChestTexturePath(path) ||
+    isJavaBedTexturePath(path) ||
     isJavaLangPath(path) ||
     isJavaBlockstatePath(path) ||
     isJavaModelPath(path) ||
@@ -281,6 +295,26 @@ export function matchJavaTextureMeta(
   path: string,
 ): { namespace: string; relativePath: string } | null {
   const match = path.match(JAVA_TEXTURE_META);
+  if (!match) {
+    return null;
+  }
+  return { namespace: match[1].toLowerCase(), relativePath: match[2] };
+}
+
+export function matchJavaChestTexture(
+  path: string,
+): { namespace: string; relativePath: string } | null {
+  const match = path.match(JAVA_CHEST_TEXTURE);
+  if (!match) {
+    return null;
+  }
+  return { namespace: match[1].toLowerCase(), relativePath: match[2] };
+}
+
+export function matchJavaBedTexture(
+  path: string,
+): { namespace: string; relativePath: string } | null {
+  const match = path.match(JAVA_BED_TEXTURE);
   if (!match) {
     return null;
   }

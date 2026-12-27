@@ -21,6 +21,13 @@ export interface TextureTintMask {
   alpha: Uint8Array;
 }
 
+export interface TextureTextArea {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface BlockEntry {
   key: string;
   edition: Edition;
@@ -32,6 +39,8 @@ export interface BlockEntry {
   hanziJapanese: string;
   textureBytes: Uint8Array;
   textureMetaBytes?: Uint8Array;
+  textureFolder?: string;
+  textureTextArea?: TextureTextArea | TextureTextArea[];
   tintMask?: TextureTintMask;
   textPadding?: number;
   textPaddingX?: number;

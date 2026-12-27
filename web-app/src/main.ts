@@ -989,6 +989,7 @@ async function renderPreviews(): Promise<void> {
       textPadding,
       false,
       layout,
+      item.block.textureTextArea,
     ) as HTMLCanvasElement;
     canvas.title = text;
     item.canvasWrap.replaceChildren(canvas);

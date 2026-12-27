@@ -1,4 +1,4 @@
-import type { FuriganaSegment, Settings } from './types';
+import type { FuriganaSegment, Settings, TextureTextArea } from './types';
 
 export type RenderCanvas = HTMLCanvasElement | OffscreenCanvas;
 
@@ -299,6 +299,7 @@ export function renderBlockCanvas(
   padding: number | TextPadding = 0,
   textOnly = false,
   layout?: TextureFrameLayout,
+  textArea?: TextureTextArea | TextureTextArea[],
 ): RenderCanvas {
   const size = Math.max(8, Math.round(outputSize ?? settings.textureSize));
   const frameCount = layout && layout.frames > 1 ? layout.frames : 1;
@@ -321,18 +322,30 @@ export function renderBlockCanvas(
   context.textAlign = 'center';
   context.textBaseline = 'middle';
 
+  const areas = (
+    Array.isArray(textArea) ? textArea : textArea ? [textArea] : []
+  ).map((area) => ({
+    x: size * Math.max(0, Math.min(1, area.x)),
+    y: size * Math.max(0, Math.min(1, area.y)),
+    width: Math.max(4, size * Math.max(0.01, Math.min(1, area.width))),
+    height: Math.max(4, size * Math.max(0.01, Math.min(1, area.height))),
+  }));
+  if (areas.length === 0) {
+    areas.push({ x: 0, y: 0, width: size, height: size });
+  }
+  const primaryArea = areas[0]!;
   const horizontalPadding =
     typeof padding === 'number' ? padding : padding.horizontal;
   const verticalPadding =
     typeof padding === 'number' ? padding : padding.vertical;
   const paddingXPixels = Math.round(
-    size * Math.max(0, Math.min(0.45, horizontalPadding)),
+    primaryArea.width * Math.max(0, Math.min(0.45, horizontalPadding)),
   );
   const paddingYPixels = Math.round(
-    size * Math.max(0, Math.min(0.45, verticalPadding)),
+    primaryArea.height * Math.max(0, Math.min(0.45, verticalPadding)),
   );
-  const innerWidth = Math.max(4, size - paddingXPixels * 2);
-  const innerHeight = Math.max(4, size - paddingYPixels * 2);
+  const innerWidth = Math.max(4, primaryArea.width - paddingXPixels * 2);
+  const innerHeight = Math.max(4, primaryArea.height - paddingYPixels * 2);
 
   const furiganaSegments = Array.isArray(pronunciation) ? pronunciation : null;
   const furiganaHasReadings =
@@ -415,41 +428,43 @@ export function renderBlockCanvas(
       }
     }
     context.fillStyle = textColor;
-    const centerX = size / 2;
-    const centerY = top + size / 2;
-    if (furiganaLayout) {
-      const startX = centerX - furiganaLayout.totalWidth / 2;
-      const startY = centerY - furiganaLayout.totalHeight / 2;
-      const readingCenterY = startY + furiganaLayout.readingHeight / 2;
-      const baseCenterY =
-        startY +
-        furiganaLayout.readingHeight +
-        furiganaLayout.gap +
-        furiganaLayout.baseHeight / 2;
-      let x = startX;
-      for (const slot of furiganaLayout.slots) {
-        const slotCenterX = x + slot.width / 2;
-        context.font = furiganaLayout.baseFont;
-        draw(slot.base, slotCenterX, baseCenterY, furiganaLayout.baseFontSize);
-        if (slot.reading) {
-          context.font = furiganaLayout.readingFont;
-          draw(
-            slot.reading,
-            slotCenterX,
-            readingCenterY,
-            furiganaLayout.readingFontSize,
-          );
+    for (const area of areas) {
+      const centerX = area.x + area.width / 2;
+      const centerY = top + area.y + area.height / 2;
+      if (furiganaLayout) {
+        const startX = centerX - furiganaLayout.totalWidth / 2;
+        const startY = centerY - furiganaLayout.totalHeight / 2;
+        const readingCenterY = startY + furiganaLayout.readingHeight / 2;
+        const baseCenterY =
+          startY +
+          furiganaLayout.readingHeight +
+          furiganaLayout.gap +
+          furiganaLayout.baseHeight / 2;
+        let x = startX;
+        for (const slot of furiganaLayout.slots) {
+          const slotCenterX = x + slot.width / 2;
+          context.font = furiganaLayout.baseFont;
+          draw(slot.base, slotCenterX, baseCenterY, furiganaLayout.baseFontSize);
+          if (slot.reading) {
+            context.font = furiganaLayout.readingFont;
+            draw(
+              slot.reading,
+              slotCenterX,
+              readingCenterY,
+              furiganaLayout.readingFontSize,
+            );
+          }
+          x += slot.width;
         }
-        x += slot.width;
+      } else if (hasPronunciation && pinyin !== null) {
+        context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
+        draw(baseText, centerX, centerY + innerHeight / 4, hanziFontSize);
+        context.font = `400 ${pinyinFontSize}px ${FONT_STACK}`;
+        draw(pinyin, centerX, centerY - innerHeight / 4, pinyinFontSize);
+      } else {
+        context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
+        draw(baseText, centerX, centerY, hanziFontSize);
       }
-    } else if (hasPronunciation && pinyin !== null) {
-      context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
-      draw(baseText, centerX, centerY + innerHeight / 4, hanziFontSize);
-      context.font = `400 ${pinyinFontSize}px ${FONT_STACK}`;
-      draw(pinyin, centerX, centerY - innerHeight / 4, pinyinFontSize);
-    } else {
-      context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
-      draw(baseText, centerX, centerY, hanziFontSize);
     }
   }
 

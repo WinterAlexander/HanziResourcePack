@@ -89,6 +89,8 @@ interface JavaTextureRenderMode {
 
 interface Context {
   javaTextures: Map<string, TextureRecord>;
+  javaChestTextures: Map<string, TextureRecord>;
+  javaBedTextures: Map<string, TextureRecord>;
   javaTextureMeta: Map<string, Uint8Array>;
   javaModels: Map<string, JavaModelDefinition>;
   javaModelSources: Map<string, string>;
@@ -383,6 +385,30 @@ function storeJavaTexture(ctx: Context, namespace: string, relativePath: string,
   const key = `${namespace}:${relativePath}`;
   if (!ctx.javaTextures.has(key)) {
     ctx.javaTextures.set(key, { namespace, relativePath, bytes, priority: 0 });
+  }
+}
+
+function storeJavaChestTexture(
+  ctx: Context,
+  namespace: string,
+  relativePath: string,
+  bytes: Uint8Array,
+): void {
+  const key = `${namespace}:${relativePath}`;
+  if (!ctx.javaChestTextures.has(key)) {
+    ctx.javaChestTextures.set(key, { namespace, relativePath, bytes, priority: 0 });
+  }
+}
+
+function storeJavaBedTexture(
+  ctx: Context,
+  namespace: string,
+  relativePath: string,
+  bytes: Uint8Array,
+): void {
+  const key = `${namespace}:${relativePath}`;
+  if (!ctx.javaBedTextures.has(key)) {
+    ctx.javaBedTextures.set(key, { namespace, relativePath, bytes, priority: 0 });
   }
 }
 
@@ -790,6 +816,26 @@ async function processArchive(
       mergeJavaLang(javaLangFor(ctx, javaLang.script), javaLang.namespace, parsed);
       continue;
     }
+    const javaChestTexture = parse.matchJavaChestTexture(entry.path);
+    if (javaChestTexture) {
+      storeJavaChestTexture(
+        ctx,
+        javaChestTexture.namespace,
+        javaChestTexture.relativePath,
+        zip.read(entry),
+      );
+      continue;
+    }
+    const javaBedTexture = parse.matchJavaBedTexture(entry.path);
+    if (javaBedTexture) {
+      storeJavaBedTexture(
+        ctx,
+        javaBedTexture.namespace,
+        javaBedTexture.relativePath,
+        zip.read(entry),
+      );
+      continue;
+    }
     const javaTextureMeta = parse.matchJavaTextureMeta(entry.path);
     if (javaTextureMeta) {
       const key = `${javaTextureMeta.namespace}:${javaTextureMeta.relativePath}`;
@@ -913,6 +959,26 @@ async function processLooseFile(
   if (javaLang) {
     const text = await source.file.text();
     mergeJavaLang(javaLangFor(ctx, javaLang.script), javaLang.namespace, parse.parseJavaLang(text));
+    return;
+  }
+  const javaChestTexture = parse.matchJavaChestTexture(path);
+  if (javaChestTexture) {
+    storeJavaChestTexture(
+      ctx,
+      javaChestTexture.namespace,
+      javaChestTexture.relativePath,
+      new Uint8Array(await source.file.arrayBuffer()),
+    );
+    return;
+  }
+  const javaBedTexture = parse.matchJavaBedTexture(path);
+  if (javaBedTexture) {
+    storeJavaBedTexture(
+      ctx,
+      javaBedTexture.namespace,
+      javaBedTexture.relativePath,
+      new Uint8Array(await source.file.arrayBuffer()),
+    );
     return;
   }
   const javaTextureMeta = parse.matchJavaTextureMeta(path);
@@ -1699,6 +1765,130 @@ function buildOverlayBlockstateJson(
   return `${JSON.stringify({ multipart: parts }, null, 2)}\n`;
 }
 
+function findChestTranslation(
+  lang: Map<string, Map<string, string>>,
+  namespace: string,
+  relativePath: string,
+): string | undefined {
+  const segments = relativePath.toLowerCase().split('/');
+  const fileName = segments[segments.length - 1] ?? '';
+  const folder = segments.slice(0, -1).join('/');
+  const wood = folder ? (folder.split('/').pop() ?? folder) : '';
+  const trapped = fileName.startsWith('trapped');
+  const candidates: string[] = [];
+  if (!folder) {
+    if (
+      fileName === 'normal' ||
+      fileName.startsWith('normal_') ||
+      fileName === 'christmas' ||
+      fileName.startsWith('christmas_')
+    ) {
+      candidates.push('chest');
+    } else if (fileName === 'trapped' || fileName.startsWith('trapped_')) {
+      candidates.push('trapped_chest');
+    } else if (fileName === 'ender') {
+      candidates.push('ender_chest');
+    } else {
+      candidates.push(fileName, `${fileName}_chest`);
+    }
+  } else {
+    const suffix = trapped ? '_trapped_chest' : '_chest';
+    candidates.push(`${wood}${suffix}`);
+    if (wood.endsWith('wood')) {
+      candidates.push(`${wood.slice(0, -4)}${suffix}`);
+    }
+    if (wood === 'twilight') {
+      candidates.push(`twilight_oak${suffix}`);
+    }
+  }
+  for (const id of candidates) {
+    const translation = parse.findTranslation(
+      'java',
+      namespace,
+      id,
+      lang,
+      new Map(),
+    );
+    if (translation) {
+      return translation;
+    }
+  }
+  if (!folder) {
+    return undefined;
+  }
+  const entries = lang.get(namespace.toLowerCase());
+  if (!entries) {
+    return undefined;
+  }
+  const prefix = `block.${namespace.toLowerCase()}.`;
+  const normalizedWood = wood.replace(/wood$/, '');
+  let best: { score: number; value: string } | undefined;
+  for (const [key, value] of entries) {
+    if (!key.startsWith(prefix)) {
+      continue;
+    }
+    const id = key.slice(prefix.length);
+    let base: string;
+    if (id.endsWith('_trapped_chest')) {
+      if (!trapped) {
+        continue;
+      }
+      base = id.slice(0, -'_trapped_chest'.length);
+    } else if (id.endsWith('_chest')) {
+      if (trapped) {
+        continue;
+      }
+      base = id.slice(0, -'_chest'.length);
+    } else {
+      continue;
+    }
+    let score = 0;
+    if (base === wood || base === normalizedWood) {
+      score = 1000;
+    } else if (
+      base.startsWith(`${wood}_`) ||
+      base.startsWith(`${normalizedWood}_`)
+    ) {
+      score = 500 + base.length;
+    } else if (
+      wood.startsWith(`${base}_`) ||
+      normalizedWood.startsWith(`${base}_`)
+    ) {
+      score = 400 + base.length;
+    } else if (base.startsWith(wood) || wood.startsWith(base)) {
+      score = 300 + Math.min(base.length, wood.length);
+    } else {
+      continue;
+    }
+    if (!best || score > best.score) {
+      best = { score, value };
+    }
+  }
+  return best?.value;
+}
+
+function findBedTranslation(
+  lang: Map<string, Map<string, string>>,
+  namespace: string,
+  relativePath: string,
+): string | undefined {
+  const name = relativePath.toLowerCase().split('/').pop() ?? relativePath.toLowerCase();
+  const candidates = [`${name}_bed`, `bed_${name}`, name];
+  for (const id of candidates) {
+    const translation = parse.findTranslation(
+      'java',
+      namespace,
+      id,
+      lang,
+      new Map(),
+    );
+    if (translation) {
+      return translation;
+    }
+  }
+  return undefined;
+}
+
 function findAssociatedTranslation(
   record: TextureRecord,
   lang: Map<string, Map<string, string>>,
@@ -1820,6 +2010,87 @@ function buildBlocks(
         textPadding: textPadding > 0 ? textPadding : undefined,
         textPaddingX: paddingX > 0 ? paddingX : undefined,
         textPaddingY: paddingY > 0 ? paddingY : undefined,
+      });
+    }
+    for (const record of ctx.javaChestTextures.values()) {
+      const simplified = findChestTranslation(
+        javaLang,
+        record.namespace,
+        record.relativePath,
+      );
+      const traditional = findChestTranslation(
+        javaLangTw,
+        record.namespace,
+        record.relativePath,
+      );
+      const japanese = findChestTranslation(
+        javaLangJa,
+        record.namespace,
+        record.relativePath,
+      );
+      if (!simplified && !traditional && !japanese) {
+        continue;
+      }
+      const baseName = record.relativePath.includes('/')
+        ? record.relativePath.slice(record.relativePath.lastIndexOf('/') + 1)
+        : record.relativePath;
+      const doubleChest = /(?:^|_)(?:left|right)$/.test(baseName);
+      blocks.push({
+        key: `java:chest:${record.namespace}:${record.relativePath}`,
+        edition: 'java',
+        namespace: record.namespace,
+        relativePath: record.relativePath,
+        baseName,
+        hanzi: simplified ?? traditional ?? japanese ?? '',
+        hanziTraditional: traditional ?? simplified ?? japanese ?? '',
+        hanziJapanese: japanese ?? traditional ?? simplified ?? '',
+        textureBytes: record.bytes,
+        textureFolder: 'entity/chest',
+        textureTextArea: {
+          x: (doubleChest ? 43 : 42) / 64,
+          y: 33 / 64,
+          width: (doubleChest ? 15 : 14) / 64,
+          height: 10 / 64,
+        },
+      });
+    }
+    for (const record of ctx.javaBedTextures.values()) {
+      const simplified = findBedTranslation(
+        javaLang,
+        record.namespace,
+        record.relativePath,
+      );
+      const traditional = findBedTranslation(
+        javaLangTw,
+        record.namespace,
+        record.relativePath,
+      );
+      const japanese = findBedTranslation(
+        javaLangJa,
+        record.namespace,
+        record.relativePath,
+      );
+      if (!simplified && !traditional && !japanese) {
+        continue;
+      }
+      const baseName = record.relativePath.includes('/')
+        ? record.relativePath.slice(record.relativePath.lastIndexOf('/') + 1)
+        : record.relativePath;
+      blocks.push({
+        key: `java:bed:${record.namespace}:${record.relativePath}`,
+        edition: 'java',
+        namespace: record.namespace,
+        relativePath: record.relativePath,
+        baseName,
+        hanzi: simplified ?? traditional ?? japanese ?? '',
+        hanziTraditional: traditional ?? simplified ?? japanese ?? '',
+        hanziJapanese: japanese ?? traditional ?? simplified ?? '',
+        textureBytes: record.bytes,
+        textureFolder: 'entity/bed',
+        textureTextArea: [
+          { x: 6 / 64, y: 6 / 64, width: 16 / 64, height: 16 / 64 },
+          { x: 6 / 64, y: 28 / 64, width: 16 / 64, height: 16 / 64 },
+        ],
       });
     }
     if (canOverrideModels) {
@@ -2019,7 +2290,8 @@ function buildEditionAnalysis(
     return {
       edition: 'java',
       blocks,
-      textureCount: ctx.javaTextures.size,
+      textureCount:
+        ctx.javaTextures.size + ctx.javaChestTextures.size + ctx.javaBedTextures.size,
       namespaces: [...namespaces].sort(),
       versionId: ctx.javaVersionId ?? desiredVersionOf(ctx),
       packFormat: ctx.packFormat,
@@ -2263,6 +2535,8 @@ export async function analyzeSources(
 ): Promise<AnalysisResult> {
   const ctx: Context = {
     javaTextures: new Map(),
+    javaChestTextures: new Map(),
+    javaBedTextures: new Map(),
     javaTextureMeta: new Map(),
     javaModels: new Map(),
     javaModelSources: new Map(),
@@ -2820,6 +3094,8 @@ export async function analyzeSources(
   const editions: Partial<Record<'java' | 'bedrock', EditionAnalysis>> = {};
   const hasJavaData =
     ctx.javaTextures.size > 0 ||
+    ctx.javaChestTextures.size > 0 ||
+    ctx.javaBedTextures.size > 0 ||
     ctx.javaLang.size > 0 ||
     ctx.javaLangTw.size > 0 ||
     ctx.javaLangJa.size > 0 ||

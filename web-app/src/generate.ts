@@ -280,6 +280,7 @@ export async function generatePack(
       textPadding,
       block.textOnly ?? false,
       layout,
+      block.textureTextArea,
     );
     if (background) {
       disposeImage(background);
@@ -290,7 +291,7 @@ export async function generatePack(
     }
     const outputPath =
       edition === 'java'
-        ? `assets/${block.namespace}/textures/${javaTextureFolder}/${block.relativePath}.png`
+        ? `assets/${block.namespace}/textures/${block.textureFolder ?? javaTextureFolder}/${block.relativePath}.png`
         : `textures/blocks/${block.relativePath}.png`;
     files[outputPath] = [png, { level: 0 }];
     if (edition === 'java' && block.textureMetaBytes) {
