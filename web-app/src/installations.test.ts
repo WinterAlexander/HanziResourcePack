@@ -1022,7 +1022,9 @@ describe('pack generation', () => {
     ) as {
       textures?: Record<string, string>;
       elements?: unknown[];
+      render_type?: string;
     };
+    expect(candelabraModel.render_type).toBe('minecraft:cutout');
     expect(candelabraModel.textures?.candelabra).toBe(
       'hanzi_vanilla:block/twilightforest/candelabra',
     );

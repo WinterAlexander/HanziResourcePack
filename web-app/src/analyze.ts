@@ -1607,9 +1607,7 @@ function createCombinedOverlayModel(
     model.ambientocclusion = ambientSource.raw.ambientocclusion;
   }
   const renderType = resolveJavaModelRenderType(ctx, modelLocation);
-  if (renderType) {
-    model.render_type = renderType;
-  }
+  model.render_type = renderType ?? 'minecraft:cutout';
   return `${JSON.stringify(model, null, 2)}\n`;
 }
 
