@@ -118,10 +118,18 @@
               </div>
             </div>
 
-            <input id="folder-input" type="file" webkitdirectory multiple hidden />
-            <input id="files-input" type="file" multiple hidden accept=".jar,.zip,.mcpack,.mcaddon" />
+            <div id="installation" class="installation-box" hidden>
+              <div class="installation-head">
+                <span class="installation-label">Selected installation</span>
+                <button id="clear-installation" class="link-btn" type="button">Clear</button>
+              </div>
+              <p id="installation-name" class="installation-name"></p>
+              <div id="installation-versions" class="installation-versions"></div>
+            </div>
 
-            <div id="sources" class="sources" hidden></div>
+            <input id="folder-input" type="file" webkitdirectory multiple hidden />
+            <input id="files-input" type="file" hidden accept=".jar,.zip,.mcpack,.mcaddon" />
+
             <p id="scan-status" class="status-line" aria-live="polite"></p>
           </section>
         </div>
@@ -142,6 +150,15 @@
               <label for="java-version">Minecraft version</label>
               <select id="java-version"></select>
             </div>
+
+            <fieldset class="pack-translations" id="pack-translations-field" hidden>
+              <legend>Resource pack translations</legend>
+              <p class="field-hint">
+                Enable translations from resource packs detected in your installation. Selected packs take precedence
+                over vanilla translations; conflicting selected packs prevent generation.
+              </p>
+              <div id="pack-translations" class="pack-translation-list"></div>
+            </fieldset>
 
             <div class="field-grid variant-grid">
               <div class="field">
@@ -228,6 +245,8 @@
             <div id="analysis-summary" class="summary empty">
               Add files to analyze your Minecraft installation.
             </div>
+
+            <div id="translation-error" class="translation-error" role="alert" hidden></div>
 
             <div id="global-warnings" class="warnings" hidden></div>
 

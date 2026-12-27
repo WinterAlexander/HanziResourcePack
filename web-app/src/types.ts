@@ -29,10 +29,33 @@ export interface EditionAnalysis {
   warnings: string[];
 }
 
+export interface JavaVersionInfo {
+  version: string;
+  namespaces: string[];
+}
+
+export interface ResourcePackTranslationInfo {
+  id: string;
+  name: string;
+  hasSimplified: boolean;
+  hasTraditional: boolean;
+}
+
+export interface TranslationConflict {
+  key: string;
+  entries: Array<{ value: string; packs: string[] }>;
+}
+
+export interface TranslationResolution {
+  conflicts: TranslationConflict[];
+}
+
 export interface AnalysisResult {
   editions: Partial<Record<Edition, EditionAnalysis>>;
   warnings: string[];
   javaVersions: string[];
+  javaVersionDetails: JavaVersionInfo[];
+  resourcePacks: ResourcePackTranslationInfo[];
 }
 
 export interface AnalysisProgress {

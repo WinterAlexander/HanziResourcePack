@@ -1,7 +1,7 @@
 import '@fontsource-variable/noto-sans-sc/index.css';
 import './style.css';
 
-import { analyzeSources } from './analyze';
+import { analyzeSources, applyResourcePackTranslations } from './analyze';
 import { generatePack } from './generate';
 import { toPronunciation } from './pinyin';
 import {
@@ -18,8 +18,10 @@ import type {
   Edition,
   EditionAnalysis,
   GeneratedPack,
+  JavaVersionInfo,
   Settings,
   SourceFile,
+  TranslationConflict,
 } from './types';
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -36,7 +38,10 @@ const elements = {
   pickFiles: byId<HTMLButtonElement>('pick-files'),
   folderInput: byId<HTMLInputElement>('folder-input'),
   filesInput: byId<HTMLInputElement>('files-input'),
-  sources: byId<HTMLDivElement>('sources'),
+  installation: byId<HTMLDivElement>('installation'),
+  installationName: byId<HTMLParagraphElement>('installation-name'),
+  installationVersions: byId<HTMLDivElement>('installation-versions'),
+  clearInstallation: byId<HTMLButtonElement>('clear-installation'),
   scanStatus: byId<HTMLParagraphElement>('scan-status'),
   osButtons: byId<HTMLDivElement>('os-buttons'),
   packType: byId<HTMLSelectElement>('pack-type'),
@@ -47,6 +52,8 @@ const elements = {
   packName: byId<HTMLInputElement>('pack-name'),
   javaVersionField: byId<HTMLDivElement>('java-version-field'),
   javaVersion: byId<HTMLSelectElement>('java-version'),
+  packTranslationsField: byId<HTMLFieldSetElement>('pack-translations-field'),
+  packTranslations: byId<HTMLDivElement>('pack-translations'),
   chineseScript: byId<HTMLSelectElement>('chinese-script'),
   pronunciation: byId<HTMLSelectElement>('pronunciation'),
   hardMode: byId<HTMLInputElement>('hard-mode'),
@@ -58,6 +65,7 @@ const elements = {
   packFormatHint: byId<HTMLElement>('pack-format-hint'),
   bedrockMinEngine: byId<HTMLInputElement>('bedrock-min-engine'),
   analysisSummary: byId<HTMLDivElement>('analysis-summary'),
+  translationError: byId<HTMLDivElement>('translation-error'),
   previewSection: byId<HTMLDivElement>('preview-section'),
   previewGrid: byId<HTMLDivElement>('preview-grid'),
   globalWarnings: byId<HTMLDivElement>('global-warnings'),
@@ -255,7 +263,7 @@ function getGuideCards(os: OperatingSystem): GuideCard[] {
       title: 'Other launcher / modpack',
       what: `Choose your launcher's main data folder, or drop an extracted modpack/instance folder or modpack <code>.zip</code>. Most launchers have an "Open Folder" button on the instance.`,
       paths: [],
-      note: 'Works with ATLauncher, GDLauncher, custom launcher folders, and modpack archives. If vanilla blocks are missing, also add your Minecraft version jar or assets folder.',
+      note: 'Works with ATLauncher, GDLauncher, custom launcher folders, and modpack archives. If vanilla blocks are missing, choose a complete installation folder that includes your Minecraft version jar or assets folder.',
     },
     {
       type: 'bedrock',
@@ -370,8 +378,10 @@ interface PreviewItem {
 }
 
 let sourceFiles: SourceFile[] = [];
-let sourceLabels: string[] = [];
+let installationName = '';
 let analysis: AnalysisResult | null = null;
+let selectedResourcePacks = new Set<string>();
+let translationConflicts: TranslationConflict[] = [];
 let analysisToken = 0;
 let analyzing = false;
 let generating = false;
@@ -455,6 +465,16 @@ function updateOpacityOutput(): void {
   elements.opacityOutput.textContent = `${Number.isFinite(value) ? Math.round(value) : 100}%`;
 }
 
+function formatVersionWithNamespaces(
+  version: string,
+  namespaces: string[] | undefined,
+): string {
+  if (!namespaces || namespaces.length === 0) {
+    return version;
+  }
+  return `${version} — ${namespaces.join(', ')}`;
+}
+
 function updateJavaVersionControl(result: AnalysisResult): void {
   const versions = result.javaVersions;
   if (versions.length === 0) {
@@ -465,13 +485,19 @@ function updateJavaVersionControl(result: AnalysisResult): void {
   if (selectedJavaVersion && !versions.includes(selectedJavaVersion)) {
     selectedJavaVersion = null;
   }
+  const details = new Map<string, JavaVersionInfo>(
+    result.javaVersionDetails.map((item) => [item.version, item]),
+  );
   const chosen = selectedJavaVersion ?? result.editions.java?.versionId ?? versions[0];
   elements.javaVersionField.hidden = false;
   elements.javaVersion.replaceChildren(
     ...versions.map((version) => {
       const option = document.createElement('option');
       option.value = version;
-      option.textContent = version;
+      option.textContent = formatVersionWithNamespaces(
+        version,
+        details.get(version)?.namespaces,
+      );
       return option;
     }),
   );
@@ -510,55 +536,168 @@ function updateGenerateButton(): void {
     [...selectedEditions].some(
       (edition) => (analysis?.editions[edition]?.blocks.length ?? 0) > 0,
     );
+  const hasConflict = translationConflicts.length > 0;
   elements.generateButton.disabled =
-    analyzing || generating || !hasBlocks || !section1Complete || canvasBlocked;
+    analyzing || generating || !hasBlocks || !section1Complete || canvasBlocked || hasConflict;
   elements.generateButton.textContent = canvasBlocked
     ? 'Canvas blocked by browser'
-    : generating
-      ? 'Generating…'
-      : analyzing
-        ? 'Analyzing…'
-        : 'Generate resource packs';
+    : hasConflict
+      ? 'Resolve translation conflicts'
+      : generating
+        ? 'Generating…'
+        : analyzing
+          ? 'Analyzing…'
+          : 'Generate resource packs';
 }
 
-function renderSources(): void {
-  elements.sources.replaceChildren();
-  if (sourceLabels.length === 0) {
-    elements.sources.hidden = true;
+function renderInstallation(): void {
+  const hasSelection = sourceFiles.length > 0;
+  elements.dropzone.hidden = hasSelection;
+  elements.installation.hidden = !hasSelection;
+  elements.installationVersions.replaceChildren();
+  if (!hasSelection) {
+    elements.installationName.textContent = '';
     return;
   }
-  elements.sources.hidden = false;
-
-  const head = document.createElement('div');
-  head.className = 'sources-head';
-  const label = document.createElement('span');
-  label.textContent = `${sourceLabels.length} source${sourceLabels.length === 1 ? '' : 's'}`;
-  const clear = document.createElement('button');
-  clear.type = 'button';
-  clear.className = 'link-btn';
-  clear.textContent = 'Clear';
-  clear.addEventListener('click', clearSources);
-  head.append(label, clear);
-
-  const chips = document.createElement('div');
-  chips.className = 'source-chips';
-  const unique = [...new Set(sourceLabels)];
-  const visible = unique.slice(0, 8);
-  for (const text of visible) {
-    const chip = document.createElement('span');
-    chip.className = 'chip';
-    chip.textContent = text;
-    chip.title = text;
-    chips.append(chip);
+  elements.installationName.textContent = installationName || 'Selected files';
+  if (analyzing) {
+    const status = document.createElement('p');
+    status.className = 'installation-empty';
+    status.textContent = 'Scanning files…';
+    elements.installationVersions.append(status);
+    return;
   }
-  if (unique.length > visible.length) {
-    const more = document.createElement('span');
-    more.className = 'chip chip-more';
-    more.textContent = `+${unique.length - visible.length} more`;
-    chips.append(more);
+  if (!analysis) {
+    const status = document.createElement('p');
+    status.className = 'installation-empty';
+    status.textContent = 'No Minecraft versions detected.';
+    elements.installationVersions.append(status);
+    return;
   }
+  const details = analysis.javaVersionDetails;
+  if (details.length > 0) {
+    for (const detail of details) {
+      const row = document.createElement('div');
+      row.className = 'installation-version';
+      const version = document.createElement('strong');
+      version.textContent = `Minecraft ${detail.version}`;
+      const namespaces = document.createElement('p');
+      namespaces.className = 'namespaces';
+      namespaces.textContent = `Namespaces: ${
+        detail.namespaces.length > 0 ? detail.namespaces.join(', ') : 'none'
+      }`;
+      row.append(version, namespaces);
+      elements.installationVersions.append(row);
+    }
+  } else if (analysis.editions.bedrock) {
+    const row = document.createElement('div');
+    row.className = 'installation-version';
+    const version = document.createElement('strong');
+    version.textContent = 'Bedrock Edition';
+    row.append(version);
+    elements.installationVersions.append(row);
+  } else {
+    const status = document.createElement('p');
+    status.className = 'installation-empty';
+    status.textContent = 'No Minecraft versions detected.';
+    elements.installationVersions.append(status);
+  }
+}
 
-  elements.sources.append(head, chips);
+function renderResourcePackControls(): void {
+  elements.packTranslations.replaceChildren();
+  const packs = analysis?.resourcePacks ?? [];
+  if (!analysis || packs.length === 0) {
+    elements.packTranslationsField.hidden = true;
+    return;
+  }
+  elements.packTranslationsField.hidden = false;
+  for (const pack of packs) {
+    const row = document.createElement('label');
+    row.className = 'pack-translation-row';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.value = pack.id;
+    input.checked = selectedResourcePacks.has(pack.id);
+    input.addEventListener('change', () => {
+      if (input.checked) {
+        selectedResourcePacks.add(pack.id);
+      } else {
+        selectedResourcePacks.delete(pack.id);
+      }
+      refreshResourcePackTranslations();
+    });
+    const copy = document.createElement('span');
+    copy.className = 'pack-translation-copy';
+    const name = document.createElement('strong');
+    name.textContent = pack.name;
+    const languages = document.createElement('small');
+    const labels: string[] = [];
+    if (pack.hasSimplified) {
+      labels.push('zh_cn');
+    }
+    if (pack.hasTraditional) {
+      labels.push('zh_tw');
+    }
+    languages.textContent = `Translations: ${labels.join(', ')}`;
+    copy.append(name, languages);
+    row.append(input, copy);
+    elements.packTranslations.append(row);
+  }
+}
+
+function renderTranslationError(): void {
+  elements.translationError.replaceChildren();
+  if (!analysis || translationConflicts.length === 0) {
+    elements.translationError.hidden = true;
+    return;
+  }
+  elements.translationError.hidden = false;
+  const message = document.createElement('p');
+  const strong = document.createElement('strong');
+  strong.textContent = 'Selected resource packs have conflicting translations.';
+  message.append(strong, document.createTextNode(' Deselect one of the conflicting packs to generate.'));
+  elements.translationError.append(message);
+
+  const list = document.createElement('ul');
+  for (const conflict of translationConflicts.slice(0, 6)) {
+    const item = document.createElement('li');
+    const key = document.createElement('code');
+    key.textContent = conflict.key;
+    const detail = conflict.entries
+      .map((entry) => `"${entry.value}" (${entry.packs.join(', ')})`)
+      .join(' vs ');
+    item.append(key, document.createTextNode(`: ${detail}`));
+    list.append(item);
+  }
+  if (translationConflicts.length > 6) {
+    const more = document.createElement('li');
+    more.textContent = `+${translationConflicts.length - 6} more conflicting keys`;
+    list.append(more);
+  }
+  elements.translationError.append(list);
+}
+
+function refreshResourcePackTranslations(): void {
+  if (!analysis) {
+    translationConflicts = [];
+    renderTranslationError();
+    updateGenerateButton();
+    return;
+  }
+  const script = elements.chineseScript.value === 'traditional' ? 'traditional' : 'simplified';
+  const resolution = applyResourcePackTranslations(analysis, [...selectedResourcePacks], script);
+  translationConflicts = resolution.conflicts;
+  for (const edition of ['java', 'bedrock'] as Edition[]) {
+    if ((analysis.editions[edition]?.blocks.length ?? 0) > 0) {
+      selectedEditions.add(edition);
+    }
+  }
+  renderTranslationError();
+  renderAnalysisSummary();
+  renderGlobalWarnings();
+  updateGenerateButton();
+  void setupPreviews(analysisToken);
 }
 
 function disposePreviewItems(): void {
@@ -875,7 +1014,9 @@ function clearSources(): void {
     return;
   }
   sourceFiles = [];
-  sourceLabels = [];
+  installationName = '';
+  selectedResourcePacks = new Set<string>();
+  translationConflicts = [];
   analysisToken++;
   analysis = null;
   selectedEditions.clear();
@@ -885,11 +1026,15 @@ function clearSources(): void {
   analyzing = false;
   elements.javaVersionField.hidden = true;
   elements.javaVersion.replaceChildren();
+  elements.packTranslationsField.hidden = true;
+  elements.packTranslations.replaceChildren();
+  elements.translationError.hidden = true;
+  elements.translationError.replaceChildren();
   elements.folderInput.value = '';
   elements.filesInput.value = '';
   elements.scanStatus.textContent = '';
   elements.javaPackFormat.value = '42';
-  renderSources();
+  renderInstallation();
   clearPreviews();
   renderEmptySummary();
   clearResults();
@@ -897,13 +1042,16 @@ function clearSources(): void {
   updateGenerateButton();
 }
 
-function addSources(sources: SourceFile[], labels: string[]): void {
+function selectInstallation(sources: SourceFile[], label: string): void {
   if (sources.length === 0 || generating) {
     return;
   }
-  sourceFiles.push(...sources);
-  sourceLabels.push(...labels);
-  renderSources();
+  sourceFiles = sources;
+  installationName = label;
+  selectedJavaVersion = null;
+  selectedResourcePacks = new Set<string>();
+  translationConflicts = [];
+  renderInstallation();
   void runAnalysis();
 }
 
@@ -913,19 +1061,26 @@ async function runAnalysis(): Promise<void> {
   selectedEditions.clear();
   section1Complete = false;
   analyzing = false;
+  translationConflicts = [];
   updateSectionLocks();
   clearPreviews();
   clearResults();
   elements.globalWarnings.hidden = true;
   elements.globalWarnings.replaceChildren();
+  elements.translationError.hidden = true;
+  elements.translationError.replaceChildren();
+  elements.packTranslationsField.hidden = true;
+  elements.packTranslations.replaceChildren();
 
   if (sourceFiles.length === 0) {
+    renderInstallation();
     renderEmptySummary();
     updateGenerateButton();
     return;
   }
 
   analyzing = true;
+  renderInstallation();
   updateGenerateButton();
   renderLoadingSummary('Scanning files…');
   elements.scanStatus.textContent = 'Scanning files…';
@@ -947,10 +1102,25 @@ async function runAnalysis(): Promise<void> {
       return;
     }
     analysis = result;
+    const availablePackIds = new Set(result.resourcePacks.map((pack) => pack.id));
+    for (const id of [...selectedResourcePacks]) {
+      if (!availablePackIds.has(id)) {
+        selectedResourcePacks.delete(id);
+      }
+    }
+    const script =
+      elements.chineseScript.value === 'traditional' ? 'traditional' : 'simplified';
+    translationConflicts = applyResourcePackTranslations(
+      result,
+      [...selectedResourcePacks],
+      script,
+    ).conflicts;
     section1Complete = true;
     analyzing = false;
-    updateGenerateButton();
     updateJavaVersionControl(result);
+    renderResourcePackControls();
+    renderTranslationError();
+    renderInstallation();
     for (const edition of ['java', 'bedrock'] as Edition[]) {
       if ((result.editions[edition]?.blocks.length ?? 0) > 0) {
         selectedEditions.add(edition);
@@ -965,6 +1135,7 @@ async function runAnalysis(): Promise<void> {
         elements.javaPackFormat.value = String(detected);
       }
     }
+    updateGenerateButton();
     updatePackFormatHint();
     await setupPreviews(token);
   } catch (error) {
@@ -972,19 +1143,25 @@ async function runAnalysis(): Promise<void> {
       return;
     }
     analysis = null;
+    translationConflicts = [];
     elements.scanStatus.textContent = '';
+    elements.translationError.hidden = true;
+    elements.translationError.replaceChildren();
+    elements.packTranslationsField.hidden = true;
+    elements.packTranslations.replaceChildren();
     elements.analysisSummary.className = 'summary empty';
     elements.analysisSummary.textContent = `Could not read the selected files: ${error instanceof Error ? error.message : String(error)}`;
   } finally {
     if (token === analysisToken) {
       analyzing = false;
       updateGenerateButton();
+      renderInstallation();
     }
   }
 }
 
 async function generateSelected(): Promise<void> {
-  if (!analysis || generating || !section1Complete || canvasBlocked) {
+  if (!analysis || generating || !section1Complete || canvasBlocked || translationConflicts.length > 0) {
     return;
   }
   const editions = (['java', 'bedrock'] as Edition[]).filter(
@@ -1140,7 +1317,7 @@ elements.folderInput.addEventListener('change', () => {
     fromFolder: true,
   }));
   const roots = [...new Set(sources.map((source) => source.path.split('/')[0]).filter(Boolean))];
-  addSources(sources, roots.length > 0 ? roots : ['Folder']);
+  selectInstallation(sources, roots.length > 0 ? roots.join(', ') : 'Folder');
 });
 
 elements.filesInput.addEventListener('change', () => {
@@ -1154,8 +1331,10 @@ elements.filesInput.addEventListener('change', () => {
     file,
     fromFolder: false,
   }));
-  addSources(sources, files.map((file) => file.name));
+  selectInstallation(sources, files.map((file) => file.name).join(', '));
 });
+
+elements.clearInstallation.addEventListener('click', clearSources);
 
 for (const type of ['dragenter', 'dragover'] as const) {
   elements.dropzone.addEventListener(type, (event) => {
@@ -1182,7 +1361,10 @@ elements.dropzone.addEventListener('drop', async (event) => {
     return;
   }
   const collected = await collectDropped(event.dataTransfer);
-  addSources(collected.sources, collected.labels);
+  selectInstallation(
+    collected.sources,
+    collected.labels.join(', ') || 'Selected files',
+  );
 });
 
 window.addEventListener('dragover', (event) => event.preventDefault());
@@ -1195,7 +1377,13 @@ elements.textOpacity.addEventListener('input', () => {
 
 elements.textureSize.addEventListener('input', schedulePreviewRender);
 elements.maxFontSize.addEventListener('input', schedulePreviewRender);
-elements.chineseScript.addEventListener('change', schedulePreviewRender);
+elements.chineseScript.addEventListener('change', () => {
+  if (analysis) {
+    refreshResourcePackTranslations();
+  } else {
+    schedulePreviewRender();
+  }
+});
 elements.pronunciation.addEventListener('change', schedulePreviewRender);
 elements.hardMode.addEventListener('change', schedulePreviewRender);
 elements.javaPackFormat.addEventListener('input', () => {
@@ -1241,6 +1429,7 @@ if (canvasBlocked) {
 }
 
 renderPickerGuide();
+renderInstallation();
 updateOpacityOutput();
 updatePackFormatHint();
 updateGenerateButton();

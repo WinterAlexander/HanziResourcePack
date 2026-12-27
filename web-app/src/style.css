@@ -221,6 +221,7 @@ body {
 }
 
 .dropzone {
+  min-height: 260px;
   border: 2px dashed var(--line-strong);
   border-radius: 16px;
   padding: 24px 18px;
@@ -599,23 +600,71 @@ body {
   line-height: 1.4;
 }
 
-.sources {
-  margin-top: 14px;
-  padding: 12px 13px;
-  border-radius: 12px;
-  background: #faf7f1;
+.installation-box {
+  min-height: 260px;
+  max-height: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 18px;
   border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #faf7f1;
+  text-align: left;
 }
 
-.sources-head {
+.installation-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 8px;
-  font-size: 0.82rem;
-  font-weight: 700;
+}
+
+.installation-label {
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--muted);
+}
+
+.installation-name {
+  margin: 0;
+  font-weight: 700;
+  font-size: 0.98rem;
+  overflow-wrap: anywhere;
+}
+
+.installation-versions {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.installation-version {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.installation-version strong {
+  display: block;
+  font-size: 0.84rem;
+}
+
+.installation-version .namespaces {
+  margin: 3px 0 0;
+  font-size: 0.76rem;
+}
+
+.installation-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
 }
 
 .link-btn {
@@ -632,12 +681,6 @@ body {
   text-underline-offset: 2px;
 }
 
-.source-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
 .chip {
   max-width: 100%;
   overflow: hidden;
@@ -651,10 +694,61 @@ body {
   color: #4a4f5d;
 }
 
-.chip-more {
-  background: transparent;
-  border-style: dashed;
+.pack-translations {
+  margin: 14px 0 0;
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #faf7f1;
+  min-width: 0;
+}
+
+.pack-translations legend {
+  padding: 0 4px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #434756;
+}
+
+.pack-translations .field-hint {
+  margin: 0 0 10px;
+}
+
+.pack-translation-list {
+  display: grid;
+  gap: 9px;
+}
+
+.pack-translation-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  cursor: pointer;
+}
+
+.pack-translation-row input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.pack-translation-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pack-translation-copy strong {
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}
+
+.pack-translation-copy small {
   color: var(--muted);
+  font-size: 0.72rem;
 }
 
 .status-line {
@@ -1017,6 +1111,39 @@ body {
   text-underline-offset: 2px;
 }
 
+.translation-error {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--error-border);
+  background: var(--error-soft);
+  color: var(--error);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.translation-error p {
+  margin: 0;
+}
+
+.translation-error ul {
+  margin: 7px 0 0;
+  padding-left: 18px;
+}
+
+.translation-error li + li {
+  margin-top: 3px;
+}
+
+.translation-error code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.55);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
+
 .warnings {
   margin-top: 14px;
   padding: 10px 12px;
@@ -1250,6 +1377,7 @@ body {
 .guide-what,
 .guide-steps,
 .field > label,
+.pack-translations legend,
 .toggle-copy strong,
 .advanced summary,
 .summary,
@@ -1336,10 +1464,16 @@ body {
 }
 
 .picker-guide,
-.sources,
+.installation-box,
+.pack-translations,
 .summary,
 .preview-section {
   background: var(--surface-subtle);
+  border-color: var(--line);
+}
+
+.installation-version {
+  background: var(--surface-card);
   border-color: var(--line);
 }
 
