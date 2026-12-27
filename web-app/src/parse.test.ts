@@ -4,7 +4,12 @@ import {
   bedrockArchiveTextureEntry,
   findTranslation,
   isBedrockBlocksBrarchivePath,
+  matchJavaBlockstate,
+  matchJavaModel,
   parseBedrockLang,
+  parseJavaBlockstateModels,
+  parseJavaModel,
+  parseModelTexturePath,
 } from './parse';
 
 const BEDROCK_LANG = parseBedrockLang(`
@@ -85,6 +90,83 @@ describe('Bedrock translation lookup', () => {
     ['compound_creator_side', '化合物创建器'],
   ])('translates legacy Bedrock texture %s', (relativePath, expected) => {
     expect(bedrockLabel(relativePath)).toBe(expected);
+  });
+});
+
+describe('Java block model paths', () => {
+  it('matches blockstate and model asset paths', () => {
+    expect(matchJavaBlockstate('assets/twilightforest/blockstates/bold_stone_pillar.json')).toEqual({
+      namespace: 'twilightforest',
+      id: 'bold_stone_pillar',
+    });
+    expect(matchJavaModel('assets/twilightforest/models/block/bold_stone_pillar.json')).toEqual({
+      namespace: 'twilightforest',
+      relativePath: 'block/bold_stone_pillar',
+    });
+    expect(matchJavaBlockstate('assets/twilightforest/lang/zh_cn.json')).toBeNull();
+    expect(matchJavaModel('assets/twilightforest/textures/block/stone.png')).toBeNull();
+  });
+
+  it('collects variant and multipart models from blockstates', () => {
+    expect(
+      parseJavaBlockstateModels(
+        JSON.stringify({
+          variants: {
+            'axis=x': { model: 'twilightforest:block/bold_stone_pillar_horizontal' },
+            'axis=y': [{ model: 'twilightforest:block/bold_stone_pillar' }],
+          },
+        }),
+      ),
+    ).toEqual([
+      { namespace: 'twilightforest', path: 'block/bold_stone_pillar_horizontal' },
+      { namespace: 'twilightforest', path: 'block/bold_stone_pillar' },
+    ]);
+    expect(
+      parseJavaBlockstateModels(
+        JSON.stringify({
+          multipart: [
+            { apply: { model: 'twilightforest:block/a' } },
+            { apply: [{ model: 'twilightforest:block/b' }, { model: 'twilightforest:block/a' }] },
+          ],
+        }),
+      ),
+    ).toEqual([
+      { namespace: 'twilightforest', path: 'block/a' },
+      { namespace: 'twilightforest', path: 'block/b' },
+    ]);
+    expect(parseJavaBlockstateModels('not json')).toEqual([]);
+  });
+
+  it('parses models and resolves model texture paths', () => {
+    expect(
+      parseJavaModel(
+        JSON.stringify({
+          parent: 'minecraft:block/cube_column',
+          textures: {
+            end: 'twilightforest:block/stone_pillar_end',
+            side: '#side',
+            ignored: 3,
+          },
+        }),
+      ),
+    ).toEqual({
+      parent: { namespace: 'minecraft', path: 'block/cube_column' },
+      textures: {
+        end: 'twilightforest:block/stone_pillar_end',
+        side: '#side',
+      },
+    });
+    expect(parseJavaModel('not json')).toBeNull();
+    expect(parseModelTexturePath('twilightforest:block/wood/planks_canopy_0')).toEqual({
+      namespace: 'twilightforest',
+      relativePath: 'wood/planks_canopy_0',
+    });
+    expect(parseModelTexturePath('minecraft:blocks/stone')).toEqual({
+      namespace: 'minecraft',
+      relativePath: 'stone',
+    });
+    expect(parseModelTexturePath('#side')).toBeNull();
+    expect(parseModelTexturePath('minecraft:item/stone')).toBeNull();
   });
 });
 

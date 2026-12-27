@@ -190,6 +190,63 @@ function curseForgeInstallation(version: string, packFormat?: number): SourceFil
   ];
 }
 
+function twilightForestMod(): SourceFile {
+  return fileSource(
+    '.minecraft/mods/twilightforest-test.jar',
+    makeZip({
+      'assets/twilightforest/lang/zh_cn.json': JSON.stringify({
+        'block.twilightforest.bold_stone_pillar': '粗石柱',
+        'block.twilightforest.canopy_planks': '苍穹木板',
+        'block.twilightforest.canopy_banister': '苍穹木栏杆',
+        'block.twilightforest.canopy_stairs': '苍穹木楼梯',
+      }),
+      'assets/twilightforest/textures/block/stone_pillar_side.png': TEXTURE,
+      'assets/twilightforest/textures/block/stone_pillar_end.png': TEXTURE,
+      'assets/twilightforest/textures/block/wood/planks_canopy_0.png': TEXTURE,
+      'assets/twilightforest/blockstates/bold_stone_pillar.json': JSON.stringify({
+        variants: {
+          'axis=x': { model: 'twilightforest:block/bold_stone_pillar_horizontal' },
+          'axis=y': { model: 'twilightforest:block/bold_stone_pillar' },
+        },
+      }),
+      'assets/twilightforest/models/block/bold_stone_pillar.json': JSON.stringify({
+        parent: 'minecraft:block/cube_column',
+        textures: {
+          end: 'twilightforest:block/stone_pillar_end',
+          side: 'twilightforest:block/stone_pillar_side',
+        },
+      }),
+      'assets/twilightforest/models/block/bold_stone_pillar_horizontal.json': JSON.stringify({
+        parent: 'twilightforest:block/bold_stone_pillar',
+      }),
+      'assets/twilightforest/blockstates/canopy_planks.json': JSON.stringify({
+        variants: { '': { model: 'twilightforest:block/canopy_planks' } },
+      }),
+      'assets/twilightforest/models/block/canopy_planks.json': JSON.stringify({
+        parent: 'minecraft:block/cube_all',
+        textures: {
+          all: 'twilightforest:block/wood/planks_canopy_0',
+          particle: '#all',
+        },
+      }),
+      'assets/twilightforest/blockstates/canopy_banister.json': JSON.stringify({
+        variants: { '': { model: 'twilightforest:block/canopy_banister' } },
+      }),
+      'assets/twilightforest/models/block/canopy_banister.json': JSON.stringify({
+        parent: 'minecraft:block/cube_all',
+        textures: { all: 'twilightforest:block/wood/planks_canopy_0' },
+      }),
+      'assets/twilightforest/blockstates/canopy_stairs.json': JSON.stringify({
+        variants: { '': { model: 'twilightforest:block/canopy_stairs' } },
+      }),
+      'assets/twilightforest/models/block/canopy_stairs.json': JSON.stringify({
+        parent: 'minecraft:block/cube_all',
+        textures: { all: 'twilightforest:block/wood/planks_canopy_0' },
+      }),
+    }),
+  );
+}
+
 function bedrockInstallation(
   minEngine: [number, number, number],
   extraManifest?: [number, number, number],
@@ -602,6 +659,20 @@ describe('installation detection', () => {
     expect(result.editions.bedrock).toBeUndefined();
   });
 
+  it('translates mod block textures from blockstate models', async () => {
+    const result = await analyze([
+      ...standardInstallation('1.21.1'),
+      twilightForestMod(),
+    ]);
+    const blocks = new Map(
+      (result.editions.java?.blocks ?? []).map((block) => [block.key, block]),
+    );
+    expect(blocks.get('java:twilightforest:stone_pillar_side')?.hanzi).toBe('粗石柱');
+    expect(blocks.get('java:twilightforest:stone_pillar_end')?.hanzi).toBe('粗石柱');
+    expect(blocks.get('java:twilightforest:wood/planks_canopy_0')?.hanzi).toBe('苍穹木板');
+    expect(blocks.get('java:minecraft:stone')?.hanzi).toBe('石头');
+  });
+
   it('rejects mixed Java and Bedrock input', async () => {
     const sources = [
       ...standardInstallation('1.21.1'),
@@ -722,6 +793,23 @@ describe('pack generation', () => {
     expect(archive['assets/minecraft/textures/blocks/stone.png']).toBeDefined();
     expect(archive['assets/minecraft/textures/block/stone.png']).toBeUndefined();
     expect(generated.filename).toBe(`Test_Pack-Java-${version}.zip`);
+  });
+
+  it('generates model-referenced mod textures', async () => {
+    const analysis = await analyze([
+      ...standardInstallation('1.21.1'),
+      twilightForestMod(),
+    ]);
+    const { archive } = await generate(analysis, 'java');
+    expect(
+      archive['assets/twilightforest/textures/block/stone_pillar_side.png'],
+    ).toBeDefined();
+    expect(
+      archive['assets/twilightforest/textures/block/stone_pillar_end.png'],
+    ).toBeDefined();
+    expect(
+      archive['assets/twilightforest/textures/block/wood/planks_canopy_0.png'],
+    ).toBeDefined();
   });
 
   it('generates modern format fields for future versions and snapshots', async () => {

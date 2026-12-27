@@ -206,6 +206,12 @@ describe.skipIf(!hasRealPrism)('real Prism Launcher installation', () => {
       expect(result.editions.java?.packFormat).toBe(34);
       expect(result.editions.java?.blocks.length).toBeGreaterThan(0);
       expect(result.editions.java?.namespaces).toContain('twilightforest');
+      const blocks = new Map(
+        (result.editions.java?.blocks ?? []).map((block) => [block.relativePath, block]),
+      );
+      expect(blocks.get('stone_pillar_side')?.hanzi).toBe('粗石柱');
+      expect(blocks.get('stone_pillar_end')?.hanzi).toBe('粗石柱');
+      expect(blocks.get('wood/planks_canopy_0')?.hanzi).toBe('苍穹木板');
     },
     120000,
   );

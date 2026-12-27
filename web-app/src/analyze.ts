@@ -16,6 +16,7 @@ import type {
   TranslationConflict,
   TranslationResolution,
 } from './types';
+import type { JavaModelDefinition, ResourceLocation } from './parse';
 
 type ProgressFn = (progress: AnalysisProgress) => void;
 
@@ -32,8 +33,22 @@ interface BedrockLangRecord {
   priority: number;
 }
 
+interface JavaBlockstateRecord {
+  namespace: string;
+  id: string;
+  models: ResourceLocation[];
+}
+
+interface JavaBlockReference {
+  namespace: string;
+  id: string;
+}
+
 interface Context {
   javaTextures: Map<string, TextureRecord>;
+  javaModels: Map<string, JavaModelDefinition>;
+  javaBlockstates: Map<string, JavaBlockstateRecord>;
+  javaTextureBlocks?: Map<string, JavaBlockReference[]>;
   javaLang: Map<string, Map<string, string>>;
   javaLangTw: Map<string, Map<string, string>>;
   bedrockTextures: Map<string, TextureRecord>;
@@ -321,6 +336,30 @@ function storeJavaTexture(ctx: Context, namespace: string, relativePath: string,
   }
 }
 
+function storeJavaModel(
+  ctx: Context,
+  namespace: string,
+  relativePath: string,
+  model: JavaModelDefinition,
+): void {
+  const key = `${namespace}:${relativePath}`;
+  if (!ctx.javaModels.has(key)) {
+    ctx.javaModels.set(key, model);
+  }
+}
+
+function storeJavaBlockstate(
+  ctx: Context,
+  namespace: string,
+  id: string,
+  models: ResourceLocation[],
+): void {
+  const key = `${namespace}:${id}`;
+  if (!ctx.javaBlockstates.has(key)) {
+    ctx.javaBlockstates.set(key, { namespace, id, models });
+  }
+}
+
 function storeBedrockTexture(
   ctx: Context,
   relativePath: string,
@@ -583,6 +622,28 @@ async function processArchive(
       recordBedrockManifest(ctx, decodeText(zip.read(entry)), bedrockPriority(path, false));
       continue;
     }
+    const javaBlockstate = parse.matchJavaBlockstate(entry.path);
+    if (javaBlockstate) {
+      const key = `${javaBlockstate.namespace}:${javaBlockstate.id}`;
+      if (!ctx.javaBlockstates.has(key)) {
+        const models = parse.parseJavaBlockstateModels(decodeText(zip.read(entry)));
+        if (models.length > 0) {
+          storeJavaBlockstate(ctx, javaBlockstate.namespace, javaBlockstate.id, models);
+        }
+      }
+      continue;
+    }
+    const javaModel = parse.matchJavaModel(entry.path);
+    if (javaModel) {
+      const key = `${javaModel.namespace}:${javaModel.relativePath}`;
+      if (!ctx.javaModels.has(key)) {
+        const model = parse.parseJavaModel(decodeText(zip.read(entry)));
+        if (model) {
+          storeJavaModel(ctx, javaModel.namespace, javaModel.relativePath, model);
+        }
+      }
+      continue;
+    }
     if (parse.isRelevantAssetPath(entry.path)) {
       assetEntries.push(entry);
       continue;
@@ -740,6 +801,28 @@ async function processLooseFile(
   const path = parse.normalizePath(source.path || source.file.name);
   progress({ message: `Reading ${basename(path)}` });
 
+  const javaBlockstate = parse.matchJavaBlockstate(path);
+  if (javaBlockstate) {
+    const key = `${javaBlockstate.namespace}:${javaBlockstate.id}`;
+    if (!ctx.javaBlockstates.has(key)) {
+      const models = parse.parseJavaBlockstateModels(await source.file.text());
+      if (models.length > 0) {
+        storeJavaBlockstate(ctx, javaBlockstate.namespace, javaBlockstate.id, models);
+      }
+    }
+    return;
+  }
+  const javaModel = parse.matchJavaModel(path);
+  if (javaModel) {
+    const key = `${javaModel.namespace}:${javaModel.relativePath}`;
+    if (!ctx.javaModels.has(key)) {
+      const model = parse.parseJavaModel(await source.file.text());
+      if (model) {
+        storeJavaModel(ctx, javaModel.namespace, javaModel.relativePath, model);
+      }
+    }
+    return;
+  }
   const javaLang = parse.matchJavaLang(path);
   if (javaLang) {
     const text = await source.file.text();
@@ -774,6 +857,206 @@ async function processLooseFile(
   }
 }
 
+const BLOCK_VARIANT_TOKENS = new Set([
+  'stairs',
+  'slab',
+  'wall',
+  'fence',
+  'gate',
+  'button',
+  'pressure',
+  'plate',
+  'sign',
+  'hanging',
+  'trapped',
+  'chest',
+  'door',
+  'trapdoor',
+  'banister',
+  'pane',
+  'bars',
+  'rail',
+  'torch',
+  'carpet',
+  'bed',
+  'candle',
+  'banner',
+  'skull',
+  'head',
+]);
+
+function textureTokens(relativePath: string): Set<string> {
+  const base = relativePath.slice(relativePath.lastIndexOf('/') + 1).toLowerCase();
+  return new Set(
+    base
+      .split(/[^a-z0-9]+/)
+      .filter((token) => token && !/^\d+$/.test(token)),
+  );
+}
+
+function blockIdTokens(id: string): Set<string> {
+  return new Set(id.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+}
+
+function compareJavaBlockReferences(
+  textureNamespace: string,
+  textureRelativePath: string,
+  a: JavaBlockReference,
+  b: JavaBlockReference,
+): number {
+  const tokens = textureTokens(textureRelativePath);
+  const tokensA = blockIdTokens(a.id);
+  const tokensB = blockIdTokens(b.id);
+  let overlapA = 0;
+  let overlapB = 0;
+  for (const token of tokensA) {
+    if (tokens.has(token)) {
+      overlapA++;
+    }
+  }
+  for (const token of tokensB) {
+    if (tokens.has(token)) {
+      overlapB++;
+    }
+  }
+  const variantA = [...tokensA].some(
+    (token) => BLOCK_VARIANT_TOKENS.has(token) && !tokens.has(token),
+  )
+    ? 1
+    : 0;
+  const variantB = [...tokensB].some(
+    (token) => BLOCK_VARIANT_TOKENS.has(token) && !tokens.has(token),
+  )
+    ? 1
+    : 0;
+  const namespaceA = a.namespace === textureNamespace ? 0 : 1;
+  const namespaceB = b.namespace === textureNamespace ? 0 : 1;
+  return (
+    namespaceA - namespaceB ||
+    overlapB - overlapA ||
+    variantA - variantB ||
+    a.id.length - b.id.length ||
+    a.id.localeCompare(b.id)
+  );
+}
+
+function resolveJavaModelTextures(
+  ctx: Context,
+  location: ResourceLocation,
+  stack: Set<string> = new Set(),
+): Map<string, string> {
+  const key = `${location.namespace}:${location.path}`;
+  if (stack.has(key)) {
+    return new Map();
+  }
+  const model = ctx.javaModels.get(key);
+  if (!model) {
+    return new Map();
+  }
+  stack.add(key);
+  const textures = new Map<string, string>();
+  if (model.parent) {
+    for (const [name, value] of resolveJavaModelTextures(ctx, model.parent, stack)) {
+      textures.set(name, value);
+    }
+  }
+  for (const [name, value] of Object.entries(model.textures)) {
+    textures.set(name, value);
+  }
+  stack.delete(key);
+  return textures;
+}
+
+function resolveJavaTextureReference(
+  textures: Map<string, string>,
+  value: string,
+  seen: Set<string> = new Set(),
+): string | null {
+  if (!value.startsWith('#')) {
+    return value;
+  }
+  const key = value.slice(1);
+  if (seen.has(key)) {
+    return null;
+  }
+  seen.add(key);
+  const referenced = textures.get(key);
+  return referenced === undefined ? null : resolveJavaTextureReference(textures, referenced, seen);
+}
+
+function buildJavaTextureBlocks(ctx: Context): Map<string, JavaBlockReference[]> {
+  if (ctx.javaTextureBlocks) {
+    return ctx.javaTextureBlocks;
+  }
+  const associations = new Map<string, Map<string, JavaBlockReference>>();
+  for (const blockstate of ctx.javaBlockstates.values()) {
+    const blockKey = `${blockstate.namespace}:${blockstate.id}`;
+    for (const modelLocation of blockstate.models) {
+      const modelTextures = resolveJavaModelTextures(ctx, modelLocation);
+      for (const rawTexture of modelTextures.values()) {
+        const resolved = resolveJavaTextureReference(modelTextures, rawTexture);
+        if (!resolved) {
+          continue;
+        }
+        const texture = parse.parseModelTexturePath(resolved);
+        if (!texture) {
+          continue;
+        }
+        const textureKey = `${texture.namespace}:${texture.relativePath}`;
+        let references = associations.get(textureKey);
+        if (!references) {
+          references = new Map();
+          associations.set(textureKey, references);
+        }
+        if (!references.has(blockKey)) {
+          references.set(blockKey, {
+            namespace: blockstate.namespace,
+            id: blockstate.id,
+          });
+        }
+      }
+    }
+  }
+  const result = new Map<string, JavaBlockReference[]>();
+  for (const [textureKey, references] of associations) {
+    const separator = textureKey.indexOf(':');
+    const textureNamespace = textureKey.slice(0, separator);
+    const textureRelativePath = textureKey.slice(separator + 1);
+    result.set(
+      textureKey,
+      [...references.values()].sort((a, b) =>
+        compareJavaBlockReferences(textureNamespace, textureRelativePath, a, b),
+      ),
+    );
+  }
+  ctx.javaTextureBlocks = result;
+  return result;
+}
+
+function findAssociatedTranslation(
+  record: TextureRecord,
+  lang: Map<string, Map<string, string>>,
+  associations: Map<string, JavaBlockReference[]>,
+): string | undefined {
+  const references = associations.get(`${record.namespace}:${record.relativePath}`);
+  if (!references) {
+    return undefined;
+  }
+  for (const reference of references) {
+    const translation = parse.findTranslation(
+      'java',
+      reference.namespace,
+      reference.id,
+      lang,
+      new Map(),
+    );
+    if (translation) {
+      return translation;
+    }
+  }
+  return undefined;
+}
+
 function buildBlocks(
   edition: 'java' | 'bedrock',
   ctx: Context,
@@ -793,21 +1076,28 @@ function buildBlocks(
     }
   }
   if (edition === 'java') {
+    const associations = buildJavaTextureBlocks(ctx);
     for (const record of ctx.javaTextures.values()) {
-      const simplified = parse.findTranslation(
+      let simplified = parse.findTranslation(
         'java',
         record.namespace,
         record.relativePath,
         javaLang,
         new Map(),
       );
-      const traditional = parse.findTranslation(
+      if (!simplified) {
+        simplified = findAssociatedTranslation(record, javaLang, associations);
+      }
+      let traditional = parse.findTranslation(
         'java',
         record.namespace,
         record.relativePath,
         javaLangTw,
         new Map(),
       );
+      if (!traditional) {
+        traditional = findAssociatedTranslation(record, javaLangTw, associations);
+      }
       if (!simplified && !traditional) {
         continue;
       }
@@ -1122,6 +1412,8 @@ export async function analyzeSources(
 ): Promise<AnalysisResult> {
   const ctx: Context = {
     javaTextures: new Map(),
+    javaModels: new Map(),
+    javaBlockstates: new Map(),
     javaLang: new Map(),
     javaLangTw: new Map(),
     bedrockTextures: new Map(),
