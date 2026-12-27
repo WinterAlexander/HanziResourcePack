@@ -72,6 +72,8 @@ const elements = {
   chineseScript: byId<HTMLSelectElement>('chinese-script'),
   pronunciation: byId<HTMLSelectElement>('pronunciation'),
   hardMode: byId<HTMLInputElement>('hard-mode'),
+  removeBlockSuffixRow: byId<HTMLLabelElement>('remove-block-suffix-row'),
+  removeBlockSuffix: byId<HTMLInputElement>('remove-block-suffix'),
   textureSize: byId<HTMLInputElement>('texture-size'),
   maxFontSize: byId<HTMLInputElement>('max-font-size'),
   textOpacity: byId<HTMLInputElement>('text-opacity'),
@@ -467,6 +469,7 @@ function defaultPackNameForScript(script: Script): string {
 function updateScriptPresentation(script: Script): void {
   elements.heroTitleMark.textContent = SCRIPT_MARKS[script];
   elements.heroTitleMark.lang = SCRIPT_LANGS[script];
+  elements.removeBlockSuffixRow.hidden = script !== 'japanese';
 
   const group = script === 'japanese' ? 'japanese' : 'chinese';
   if (pronunciationGroup !== group) {
@@ -511,6 +514,8 @@ function getSettings(): Settings {
     script,
     pronunciation,
     keepTextures: !elements.hardMode.checked,
+    stripJapaneseBlockSuffix:
+      script === 'japanese' && elements.removeBlockSuffix.checked,
     textureSize: Number.isFinite(size) ? clamp(Math.round(size), 16, 512) : 128,
     maxFontSize:
       Number.isFinite(maxFont) && maxFont > 0 ? clamp(Math.round(maxFont), 4, 2048) : 0,
@@ -922,7 +927,11 @@ async function renderPreviews(): Promise<void> {
   try {
     prepared = await Promise.all(
       items.map(async (item) => {
-        const text = textForScript(item.block, settings.script);
+        const text = textForScript(
+          item.block,
+          settings.script,
+          settings.stripJapaneseBlockSuffix === true,
+        );
         const pronunciation = await resolvePronunciation(text, settings.pronunciation);
         return { item, text, pronunciation };
       }),
@@ -1611,6 +1620,7 @@ elements.chineseScript.addEventListener('change', () => {
 });
 elements.pronunciation.addEventListener('change', schedulePreviewRender);
 elements.hardMode.addEventListener('change', schedulePreviewRender);
+elements.removeBlockSuffix.addEventListener('change', schedulePreviewRender);
 
 elements.osButtons.addEventListener('click', (event) => {
   const target = event.target;

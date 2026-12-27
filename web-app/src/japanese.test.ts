@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { analyzeSources } from './analyze';
 import { generatePack } from './generate';
 import { toJapaneseFurigana, toJapaneseRomaji, parseFuriganaHtml } from './japanese';
+import { stripJapaneseBlockSuffix, textForScript } from './language';
+import { resolvePronunciation } from './pronunciation';
 import { renderBlockCanvas } from './render';
 import type { AnalysisResult, Settings, SourceFile } from './types';
 
@@ -113,7 +115,8 @@ class CapturingOffscreenCanvas {
 
   getContext(): unknown {
     const calls = this.calls;
-    return {
+    const context = {
+      font: '',
       clearRect() {},
       drawImage() {},
       fillRect() {},
@@ -122,14 +125,15 @@ class CapturingOffscreenCanvas {
           text,
           x,
           y,
-          font: String(this.font ?? ''),
+          font: context.font,
         });
       },
       measureText(text: string) {
-        const size = Number(/(\d+)px/.exec(String(this.font ?? ''))?.[1] ?? 1);
+        const size = Number(/(\d+)px/.exec(context.font)?.[1] ?? 1);
         return { width: text.length * size };
       },
     };
+    return context;
   }
 
   async convertToBlob(): Promise<Blob> {
@@ -185,6 +189,34 @@ describe('Japanese translations', () => {
     } finally {
       globalWithCanvas.OffscreenCanvas = previous;
     }
+  });
+});
+
+describe('Japanese block suffix option', () => {
+  it('strips only a trailing ブロック suffix', () => {
+    expect(stripJapaneseBlockSuffix('アメジストブロック')).toBe('アメジスト');
+    expect(stripJapaneseBlockSuffix('滑らかな石のハーフブロック')).toBe('滑らかな石のハーフ');
+    expect(stripJapaneseBlockSuffix('草')).toBe('草');
+    expect(stripJapaneseBlockSuffix('ブロック')).toBe('ブロック');
+  });
+
+  it('strips before selecting text for romaji and furigana', async () => {
+    const result = await analyze(javaInstallation());
+    const stone = result.editions.java?.blocks.find(
+      (block) => block.relativePath === 'stone',
+    );
+    expect(stone).toBeDefined();
+    const block = {
+      ...stone!,
+      hanziJapanese: '石ブロック',
+    };
+    const stripped = textForScript(block, 'japanese', true);
+    expect(stripped).toBe('石');
+    expect(await resolvePronunciation(stripped, 'romaji')).toBe('ishi');
+    expect(await resolvePronunciation(stripped, 'furigana')).toEqual([
+      { base: '石', reading: 'いし' },
+    ]);
+    expect(textForScript(block, 'japanese', false)).toBe('石ブロック');
   });
 });
 

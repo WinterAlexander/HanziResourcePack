@@ -92,6 +92,7 @@ export interface Settings {
   script: Script;
   pronunciation: Pronunciation;
   keepTextures: boolean;
+  stripJapaneseBlockSuffix?: boolean;
   textureSize: number;
   maxFontSize: number;
   textOpacity: number;

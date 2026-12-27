@@ -45,9 +45,24 @@ export function isScript(value: string): value is Script {
   return value === 'simplified' || value === 'traditional' || value === 'japanese';
 }
 
-export function textForScript(block: BlockEntry, script: Script): string {
+export const JAPANESE_BLOCK_SUFFIX = 'ブロック';
+
+export function stripJapaneseBlockSuffix(text: string): string {
+  if (!text.endsWith(JAPANESE_BLOCK_SUFFIX)) {
+    return text;
+  }
+  const stripped = text.slice(0, -JAPANESE_BLOCK_SUFFIX.length).trim();
+  return stripped || text;
+}
+
+export function textForScript(
+  block: BlockEntry,
+  script: Script,
+  stripJapaneseSuffix = false,
+): string {
   if (script === 'japanese') {
-    return block.hanziJapanese || block.hanziTraditional || block.hanzi;
+    const text = block.hanziJapanese || block.hanziTraditional || block.hanzi;
+    return stripJapaneseSuffix ? stripJapaneseBlockSuffix(text) : text;
   }
   return script === 'traditional' ? block.hanziTraditional : block.hanzi;
 }
