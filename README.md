@@ -14,6 +14,9 @@ Note that the chinese translation are found using the game's files and the pinyi
 
 https://github.com/user-attachments/assets/14e8c07f-79b3-4144-8b65-40ef8a7dcfa2
 
+<img width="1920" height="1080" alt="2026-12-26_21 04 50" src="https://github.com/user-attachments/assets/4ad5ea35-6b8c-4fca-a249-159fd97a6baf" />
+
+
 ## Supporting this project
 
 I am a software developper and I do game development on my free time. My focus is generally divided between various projects. If you want this project to receive more attention, feel free to give me a tip (please specify this project in the tip message!). You may also include a specific feature you would like to be seen worked on in the tip message. Cheers!
