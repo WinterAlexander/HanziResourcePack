@@ -834,7 +834,7 @@ function renderResults(results: GeneratedPack[]): void {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'btn primary small';
-    button.textContent = 'Download';
+    button.textContent = 'Save';
     button.addEventListener('click', () => downloadGenerated(result));
     card.append(info, button);
     if (result.warnings.length > 0) {
