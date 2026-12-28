@@ -261,7 +261,10 @@ export async function generatePack(
       }
     }
 
-    const outputSize = resolveTextureSize(block.textureBytes, settings.textureSize);
+    const outputSize = Math.max(
+      resolveTextureSize(block.textureBytes, settings.textureSize),
+      block.minTextureSize ?? 0,
+    );
     const layout = getTextureFrameLayout(block.textureBytes);
     const textPadding =
       block.textPaddingX !== undefined || block.textPaddingY !== undefined
@@ -281,6 +284,7 @@ export async function generatePack(
       block.textOnly ?? false,
       layout,
       block.textureTextArea,
+      block.textureTextRotation,
     );
     if (background) {
       disposeImage(background);

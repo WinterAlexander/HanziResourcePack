@@ -2052,6 +2052,8 @@ function buildBlocks(
           width: (doubleChest ? 15 : 14) / 64,
           height: 10 / 64,
         },
+        textureTextRotation: 180,
+        minTextureSize: 1024,
       });
     }
     for (const record of ctx.javaBedTextures.values()) {
@@ -2091,6 +2093,7 @@ function buildBlocks(
           { x: 6 / 64, y: 6 / 64, width: 16 / 64, height: 16 / 64 },
           { x: 6 / 64, y: 28 / 64, width: 16 / 64, height: 16 / 64 },
         ],
+        minTextureSize: 1024,
       });
     }
     if (canOverrideModels) {

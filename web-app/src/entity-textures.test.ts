@@ -131,6 +131,8 @@ describe('entity textures', () => {
     expect(normal?.hanziTraditional).toBe('儲物箱');
     expect(normal?.hanziJapanese).toBe('チェスト');
     expect(normal?.textureFolder).toBe('entity/chest');
+    expect(normal?.textureTextRotation).toBe(180);
+    expect(normal?.minTextureSize).toBe(1024);
     expect(normal?.textureTextArea).toEqual({
       x: 42 / 64,
       y: 33 / 64,
@@ -144,6 +146,8 @@ describe('entity textures', () => {
     expect(bed?.hanziTraditional).toBe('紅色床');
     expect(bed?.hanziJapanese).toBe('赤いベッド');
     expect(bed?.textureFolder).toBe('entity/bed');
+    expect(bed?.minTextureSize).toBe(1024);
+    expect(bed?.textureTextRotation).toBeUndefined();
     expect(bed?.textureTextArea).toHaveLength(2);
 
     const generated = await generatePack(result, 'java', SETTINGS);

@@ -300,6 +300,7 @@ export function renderBlockCanvas(
   textOnly = false,
   layout?: TextureFrameLayout,
   textArea?: TextureTextArea | TextureTextArea[],
+  textRotation: 0 | 180 = 0,
 ): RenderCanvas {
   const size = Math.max(8, Math.round(outputSize ?? settings.textureSize));
   const frameCount = layout && layout.frames > 1 ? layout.frames : 1;
@@ -428,9 +429,21 @@ export function renderBlockCanvas(
       }
     }
     context.fillStyle = textColor;
+    const canRotate =
+      textRotation === 180 &&
+      typeof context.save === 'function' &&
+      typeof context.translate === 'function' &&
+      typeof context.rotate === 'function' &&
+      typeof context.restore === 'function';
     for (const area of areas) {
       const centerX = area.x + area.width / 2;
       const centerY = top + area.y + area.height / 2;
+      if (canRotate) {
+        context.save();
+        context.translate(centerX, centerY);
+        context.rotate(Math.PI);
+        context.translate(-centerX, -centerY);
+      }
       if (furiganaLayout) {
         const startX = centerX - furiganaLayout.totalWidth / 2;
         const startY = centerY - furiganaLayout.totalHeight / 2;
@@ -464,6 +477,9 @@ export function renderBlockCanvas(
       } else {
         context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
         draw(baseText, centerX, centerY, hanziFontSize);
+      }
+      if (canRotate) {
+        context.restore();
       }
     }
   }

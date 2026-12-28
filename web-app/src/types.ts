@@ -41,6 +41,8 @@ export interface BlockEntry {
   textureMetaBytes?: Uint8Array;
   textureFolder?: string;
   textureTextArea?: TextureTextArea | TextureTextArea[];
+  textureTextRotation?: 0 | 180;
+  minTextureSize?: number;
   tintMask?: TextureTintMask;
   textPadding?: number;
   textPaddingX?: number;
