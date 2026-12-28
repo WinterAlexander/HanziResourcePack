@@ -970,10 +970,9 @@ async function renderPreviews(): Promise<void> {
   }
   for (const { item, text, pronunciation } of prepared) {
     const background = settings.keepTextures ? item.background : null;
-    const outputSize = Math.max(
-      resolveTextureSize(item.block.textureBytes, settings.textureSize),
-      item.block.minTextureSize ?? 0,
-    );
+    const outputSize =
+      resolveTextureSize(item.block.textureBytes, settings.textureSize) *
+      (item.block.textureScale ?? 1);
     const layout = getTextureFrameLayout(item.block.textureBytes);
     const textPadding =
       item.block.textPaddingX !== undefined || item.block.textPaddingY !== undefined

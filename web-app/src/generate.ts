@@ -261,10 +261,9 @@ export async function generatePack(
       }
     }
 
-    const outputSize = Math.max(
-      resolveTextureSize(block.textureBytes, settings.textureSize),
-      block.minTextureSize ?? 0,
-    );
+    const outputSize =
+      resolveTextureSize(block.textureBytes, settings.textureSize) *
+      (block.textureScale ?? 1);
     const layout = getTextureFrameLayout(block.textureBytes);
     const textPadding =
       block.textPaddingX !== undefined || block.textPaddingY !== undefined

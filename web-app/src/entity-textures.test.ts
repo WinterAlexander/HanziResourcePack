@@ -132,7 +132,7 @@ describe('entity textures', () => {
     expect(normal?.hanziJapanese).toBe('チェスト');
     expect(normal?.textureFolder).toBe('entity/chest');
     expect(normal?.textureTextRotation).toBe(180);
-    expect(normal?.minTextureSize).toBe(1024);
+    expect(normal?.textureScale).toBe(4);
     expect(normal?.textureTextArea).toEqual({
       x: 42 / 64,
       y: 33 / 64,
@@ -146,7 +146,7 @@ describe('entity textures', () => {
     expect(bed?.hanziTraditional).toBe('紅色床');
     expect(bed?.hanziJapanese).toBe('赤いベッド');
     expect(bed?.textureFolder).toBe('entity/bed');
-    expect(bed?.minTextureSize).toBe(1024);
+    expect(bed?.textureScale).toBe(4);
     expect(bed?.textureTextRotation).toBeUndefined();
     expect(bed?.textureTextArea).toHaveLength(2);
 

@@ -42,7 +42,7 @@ export interface BlockEntry {
   textureFolder?: string;
   textureTextArea?: TextureTextArea | TextureTextArea[];
   textureTextRotation?: 0 | 180;
-  minTextureSize?: number;
+  textureScale?: number;
   tintMask?: TextureTintMask;
   textPadding?: number;
   textPaddingX?: number;
