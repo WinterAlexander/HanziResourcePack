@@ -77,8 +77,6 @@ const TONE_MARKS: Record<string, string> = {
   '2': 'ˊ',
   '3': 'ˇ',
   '4': 'ˋ',
-  '5': '˙',
-  '0': '˙',
 };
 
 const APICAL_INITIALS = new Set(['zh', 'ch', 'sh', 'r', 'z', 'c', 's']);
@@ -128,7 +126,11 @@ function syllableToBopomofo(syllable: string): string {
   if (finalSymbols === undefined) {
     return syllable;
   }
-  return `${INITIALS[initial] ?? ''}${finalSymbols}${TONE_MARKS[tone] ?? ''}`;
+  const symbols = `${INITIALS[initial] ?? ''}${finalSymbols}`;
+  if (tone === '5' || tone === '0') {
+    return `˙${symbols}`;
+  }
+  return `${symbols}${TONE_MARKS[tone] ?? ''}`;
 }
 
 export function toPinyin(text: string): string {
