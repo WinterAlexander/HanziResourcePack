@@ -12,6 +12,7 @@ const SETTINGS: Settings = {
   packName: 'Test Pack',
   script: 'simplified',
   pronunciation: 'none',
+  font: 'sans',
   keepTextures: false,
   textureSize: 128,
   maxFontSize: 0,

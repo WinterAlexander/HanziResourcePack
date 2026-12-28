@@ -1,9 +1,7 @@
+import { resolveFont, type ResolvedFont } from './font';
 import type { FuriganaSegment, Settings, TextureTextArea } from './types';
 
 export type RenderCanvas = HTMLCanvasElement | OffscreenCanvas;
-
-const FONT_STACK =
-  '"Noto Sans SC Variable", "Noto Sans SC", "Noto Sans CJK SC", "Microsoft JhengHei", "PingFang TC", "Microsoft YaHei", "PingFang SC", "WenQuanYi Micro Hei", sans-serif';
 
 let sampleCanvas: HTMLCanvasElement | null = null;
 const backgroundLightCache = new WeakMap<object, boolean>();
@@ -29,15 +27,23 @@ export function canReadCanvasPixels(): boolean {
   }
 }
 
-export async function ensureFonts(text: string): Promise<void> {
+export async function ensureFonts(
+  text: string,
+  script: Settings['script'],
+  font: Settings['font'],
+): Promise<void> {
   if (!text || typeof document === 'undefined' || !document.fonts) {
     return;
   }
+  const resolved = resolveFont(script, font);
   try {
-    await Promise.all([
-      document.fonts.load(`700 64px "Noto Sans SC Variable"`, text),
-      document.fonts.load(`400 64px "Noto Sans SC Variable"`, text),
-    ]);
+    await Promise.all(
+      resolved.loads.flatMap((target) =>
+        target.weights.map((weight) =>
+          document.fonts.load(`${weight} 64px "${target.family}"`, text),
+        ),
+      ),
+    );
   } catch {
     return;
   }
@@ -179,11 +185,12 @@ function fitHanziFont(
   height: number,
   withPronunciation: boolean,
   maxFontSize: number,
+  font: ResolvedFont,
 ): number {
   const cap = maxFontSize > 0 ? Math.floor(maxFontSize) : Math.floor(Math.min(width, height));
   let fontSize = Math.max(4, Math.min(Math.floor(Math.min(width, height)), cap));
   for (;;) {
-    context.font = `700 ${fontSize}px ${FONT_STACK}`;
+    context.font = `${font.hanziWeight} ${fontSize}px ${font.family}`;
     const metrics = context.measureText(hanzi);
     const lineHeight = fontSize * 1.15;
     const lineCount = withPronunciation ? 2 : 1;
@@ -201,11 +208,12 @@ function fitPinyinFont(
   height: number,
   hanziFontSize: number,
   maxFontSize: number,
+  font: ResolvedFont,
 ): number {
   const cap = maxFontSize > 0 ? Math.floor(maxFontSize) : hanziFontSize + 1;
   let fontSize = Math.max(4, Math.floor(Math.min(hanziFontSize + 1, cap)));
   for (;;) {
-    context.font = `400 ${fontSize}px ${FONT_STACK}`;
+    context.font = `${font.pronunciationWeight} ${fontSize}px ${font.family}`;
     const metrics = context.measureText(pinyin);
     const lineHeight = fontSize * 1.15;
     if (fontSize <= 3 || (lineHeight * 2 <= height && metrics.width <= width)) {
@@ -240,13 +248,14 @@ function layoutFurigana(
   width: number,
   height: number,
   maxFontSize: number,
+  font: ResolvedFont,
 ): FuriganaLayout {
   const cap = maxFontSize > 0 ? Math.floor(maxFontSize) : Math.floor(Math.min(width, height));
   let fontSize = Math.max(4, Math.min(Math.floor(Math.min(width, height)), cap));
   for (;;) {
     const readingFontSize = Math.max(3, Math.floor(fontSize * 0.42));
-    const baseFont = `700 ${fontSize}px ${FONT_STACK}`;
-    const readingFont = `400 ${readingFontSize}px ${FONT_STACK}`;
+    const baseFont = `${font.hanziWeight} ${fontSize}px ${font.family}`;
+    const readingFont = `${font.pronunciationWeight} ${readingFontSize}px ${font.family}`;
     const baseHeight = fontSize * 1.15;
     const readingHeight = readingFontSize * 1.15;
     const gap = Math.max(1, Math.round(fontSize * 0.05));
@@ -304,6 +313,7 @@ export function renderBlockCanvas(
 ): RenderCanvas {
   const size = Math.max(8, Math.round(outputSize ?? settings.textureSize));
   const frameCount = layout && layout.frames > 1 ? layout.frames : 1;
+  const font = resolveFont(settings.script, settings.font);
   const canvas = createCanvasWithSize(size, size * frameCount, offscreen);
   const context = canvas.getContext('2d') as unknown as CanvasRenderingContext2D;
 
@@ -370,6 +380,7 @@ export function renderBlockCanvas(
           innerWidth,
           innerHeight,
           settings.maxFontSize,
+          font,
         )
       : null;
   const baseText = furiganaSegments ? plainFuriganaText : hanzi;
@@ -382,6 +393,7 @@ export function renderBlockCanvas(
         innerHeight,
         hasPronunciation,
         settings.maxFontSize,
+        font,
       );
   const pinyinFontSize =
     hasPronunciation && pinyin !== null
@@ -392,6 +404,7 @@ export function renderBlockCanvas(
           innerHeight,
           hanziFontSize,
           settings.maxFontSize,
+          font,
         )
       : 0;
   const draw = (text: string, x: number, y: number, fontSize: number) => {
@@ -470,12 +483,12 @@ export function renderBlockCanvas(
           x += slot.width;
         }
       } else if (hasPronunciation && pinyin !== null) {
-        context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
+        context.font = `${font.hanziWeight} ${hanziFontSize}px ${font.family}`;
         draw(baseText, centerX, centerY + innerHeight / 4, hanziFontSize);
-        context.font = `400 ${pinyinFontSize}px ${FONT_STACK}`;
+        context.font = `${font.pronunciationWeight} ${pinyinFontSize}px ${font.family}`;
         draw(pinyin, centerX, centerY - innerHeight / 4, pinyinFontSize);
       } else {
-        context.font = `700 ${hanziFontSize}px ${FONT_STACK}`;
+        context.font = `${font.hanziWeight} ${hanziFontSize}px ${font.family}`;
         draw(baseText, centerX, centerY, hanziFontSize);
       }
       if (canRotate) {

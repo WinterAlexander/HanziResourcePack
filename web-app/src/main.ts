@@ -1,8 +1,21 @@
+import '@fontsource-variable/arimo/index.css';
+import '@fontsource-variable/noto-sans-jp/index.css';
 import '@fontsource-variable/noto-sans-sc/index.css';
+import '@fontsource-variable/noto-sans-tc/index.css';
+import '@fontsource-variable/noto-serif-jp/index.css';
+import '@fontsource-variable/noto-serif-sc/index.css';
+import '@fontsource-variable/noto-serif-tc/index.css';
+import '@fontsource/klee-one/400.css';
+import '@fontsource/klee-one/600.css';
+import '@fontsource/lxgw-wenkai/400.css';
+import '@fontsource/lxgw-wenkai/500.css';
+import '@fontsource/lxgw-wenkai-tc/400.css';
+import '@fontsource/lxgw-wenkai-tc/700.css';
 import './style.css';
 
 import { analyzeSources, applyResourcePackTranslations } from './analyze';
 import { generatePack } from './generate';
+import { FONT_CHOICES, isFontChoice } from './font';
 import {
   CHINESE_PRONUNCIATION_OPTIONS,
   isScript,
@@ -34,6 +47,7 @@ import type {
   EditionAnalysis,
   GeneratedPack,
   JavaVersionInfo,
+  FontChoice,
   Pronunciation,
   Script,
   Settings,
@@ -74,6 +88,7 @@ const elements = {
   packTranslations: byId<HTMLDivElement>('pack-translations'),
   chineseScript: byId<HTMLSelectElement>('chinese-script'),
   pronunciation: byId<HTMLSelectElement>('pronunciation'),
+  font: byId<HTMLSelectElement>('font'),
   hardMode: byId<HTMLInputElement>('hard-mode'),
   removeBlockSuffixTitle: byId<HTMLElement>('remove-block-suffix-title'),
   removeBlockSuffixHint: byId<HTMLElement>('remove-block-suffix-hint'),
@@ -453,6 +468,11 @@ function selectedScript(): Script {
   return isScript(value) ? value : 'simplified';
 }
 
+function selectedFont(): FontChoice {
+  const value = elements.font.value;
+  return isFontChoice(value) ? value : 'sans';
+}
+
 function selectedPronunciation(script: Script): Pronunciation {
   const options =
     script === 'japanese'
@@ -505,6 +525,20 @@ function updateScriptPresentation(script: Script): void {
     pronunciationGroup = group;
   }
 
+  const previousFont = elements.font.value;
+  const fontOptions = FONT_CHOICES[script];
+  elements.font.replaceChildren(
+    ...fontOptions.map((option) => {
+      const element = document.createElement('option');
+      element.value = option.value;
+      element.textContent = option.label;
+      return element;
+    }),
+  );
+  elements.font.value = fontOptions.some((option) => option.value === previousFont)
+    ? previousFont
+    : 'sans';
+
   const previousDefault = defaultPackNameForScript(currentScript);
   if (elements.packName.value === previousDefault) {
     elements.packName.value = defaultPackNameForScript(script);
@@ -524,6 +558,7 @@ function getSettings(): Settings {
     packName: elements.packName.value.trim() || defaultPackNameForScript(script),
     script,
     pronunciation,
+    font: selectedFont(),
     keepTextures: !elements.hardMode.checked,
     stripBlockSuffix: elements.removeBlockSuffix.checked,
     textureSize: Number.isFinite(size) ? clamp(Math.round(size), 16, 512) : 128,
@@ -964,7 +999,7 @@ async function renderPreviews(): Promise<void> {
   const fontText = prepared
     .map((entry) => `${entry.text} ${pronunciationPlainText(entry.pronunciation)}`)
     .join(' ');
-  await ensureFonts(fontText);
+  await ensureFonts(fontText, settings.script, settings.font);
   if (token !== previewToken || sequence !== previewRenderSequence) {
     return;
   }
@@ -1061,7 +1096,8 @@ async function setupPreviews(tokenAtStart: number): Promise<void> {
       ].join(' '),
     )
     .join(' ');
-  await ensureFonts(fontText);
+  const settings = getSettings();
+  await ensureFonts(fontText, settings.script, settings.font);
   if (token !== previewToken) {
     return;
   }
@@ -1649,6 +1685,7 @@ elements.chineseScript.addEventListener('change', () => {
   }
 });
 elements.pronunciation.addEventListener('change', schedulePreviewRender);
+elements.font.addEventListener('change', schedulePreviewRender);
 elements.hardMode.addEventListener('change', schedulePreviewRender);
 elements.removeBlockSuffix.addEventListener('change', schedulePreviewRender);
 

@@ -14,6 +14,7 @@ const SETTINGS: Settings = {
   packName: 'Test Pack',
   script: 'simplified',
   pronunciation: 'pinyin',
+  font: 'sans',
   keepTextures: false,
   textureSize: 64,
   maxFontSize: 0,
