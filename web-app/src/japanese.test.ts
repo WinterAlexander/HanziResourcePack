@@ -340,7 +340,7 @@ describe('Japanese translations', () => {
         pack: { description?: string };
       };
       expect(meta.pack.description).toBe(
-        'Test Pack - Japanese, Furigana, Hard mode, 64px',
+        'Test Pack - Japanese, Furigana, Challenge mode, 64px',
       );
 
       const defaultNamed = await generatePack(analysis, 'java', {
@@ -354,7 +354,7 @@ describe('Japanese translations', () => {
         pack: { description?: string };
       };
       expect(defaultMeta.pack.description).toBe(
-        'KanjiResourcePack - Japanese, Romaji, Hard mode, 64px',
+        'KanjiResourcePack - Japanese, Romaji, Challenge mode, 64px',
       );
     } finally {
       globalWithCanvas.OffscreenCanvas = previous;

@@ -70,7 +70,7 @@ function packDescription(settings: Settings): string {
     PRONUNCIATION_LABELS[settings.pronunciation],
   ];
   if (!settings.keepTextures) {
-    parts.push('Hard mode');
+    parts.push('Challenge mode');
   }
   parts.push(`${settings.textureSize}px`);
   const opacity = Math.round(settings.textOpacity * 100);
