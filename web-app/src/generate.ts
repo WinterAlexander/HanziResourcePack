@@ -140,7 +140,7 @@ export async function generatePack(
     texts.join('') +
     ' ' +
     pronunciationList.map((value) => pronunciationPlainText(value)).join(' ');
-  await ensureFonts(fontText);
+  await ensureFonts(fontText, settings.script, settings.font);
 
   const files: Zippable = {};
   const icon = await loadPackIcon();

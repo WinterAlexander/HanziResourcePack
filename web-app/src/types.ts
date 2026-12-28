@@ -3,6 +3,7 @@ export type Script = 'simplified' | 'traditional' | 'japanese';
 /** @deprecated Use Script instead. Kept for backwards compatibility. */
 export type ChineseScript = Script;
 export type Pronunciation = 'pinyin' | 'bopomofo' | 'romaji' | 'furigana' | 'none';
+export type FontChoice = 'sans' | 'classic' | 'serif' | 'handwriting';
 
 export interface FuriganaSegment {
   base: string;
@@ -134,6 +135,7 @@ export interface Settings {
   packName: string;
   script: Script;
   pronunciation: Pronunciation;
+  font: FontChoice;
   keepTextures: boolean;
   stripBlockSuffix?: boolean;
   textureSize: number;

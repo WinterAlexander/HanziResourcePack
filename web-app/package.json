@@ -10,7 +10,16 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource-variable/arimo": "^6.0.1",
+    "@fontsource-variable/noto-sans-jp": "^6.0.0",
     "@fontsource-variable/noto-sans-sc": "^5.3.2",
+    "@fontsource-variable/noto-sans-tc": "^6.0.0",
+    "@fontsource-variable/noto-serif-jp": "^6.0.0",
+    "@fontsource-variable/noto-serif-sc": "^6.0.0",
+    "@fontsource-variable/noto-serif-tc": "^6.0.0",
+    "@fontsource/klee-one": "^6.0.0",
+    "@fontsource/lxgw-wenkai": "^6.0.0",
+    "@fontsource/lxgw-wenkai-tc": "^6.0.0",
     "fflate": "^0.8.2",
     "kuroshiro": "^1.2.1",
     "kuroshiro-analyzer-kuromoji": "^1.1.0",

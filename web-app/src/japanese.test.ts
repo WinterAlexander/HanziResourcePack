@@ -29,6 +29,7 @@ const SETTINGS: Settings = {
   packName: 'Test Pack',
   script: 'japanese',
   pronunciation: 'furigana',
+  font: 'sans',
   keepTextures: false,
   textureSize: 64,
   maxFontSize: 0,
