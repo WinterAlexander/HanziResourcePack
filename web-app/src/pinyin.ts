@@ -187,7 +187,7 @@ export function toBopomofo(text: string): string {
 }
 
 export function toPronunciation(text: string, pronunciation: Pronunciation): string | null {
-  if (pronunciation === 'none') {
+  if (pronunciation === 'none' || pronunciation === 'romaji' || pronunciation === 'furigana') {
     return null;
   }
   return pronunciation === 'bopomofo' ? toBopomofo(text) : toPinyin(text);

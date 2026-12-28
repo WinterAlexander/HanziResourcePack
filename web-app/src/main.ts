@@ -3,7 +3,20 @@ import './style.css';
 
 import { analyzeSources, applyResourcePackTranslations } from './analyze';
 import { generatePack } from './generate';
-import { toPronunciation } from './pinyin';
+import {
+  CHINESE_PRONUNCIATION_OPTIONS,
+  isScript,
+  JAPANESE_PRONUNCIATION_OPTIONS,
+  BLOCK_SUFFIXES,
+  SCRIPT_LANGS,
+  SCRIPT_MARKS,
+  shouldIncludeBlockForScript,
+  textForScript,
+} from './language';
+import {
+  pronunciationPlainText,
+  resolvePronunciation,
+} from './pronunciation';
 import {
   canReadCanvasPixels,
   decodeImage,
@@ -21,6 +34,8 @@ import type {
   EditionAnalysis,
   GeneratedPack,
   JavaVersionInfo,
+  Pronunciation,
+  Script,
   Settings,
   SourceFile,
   TranslationConflict,
@@ -53,12 +68,16 @@ const elements = {
   settingsPanel: byId<HTMLElement>('settings-panel'),
   outputPanel: byId<HTMLElement>('output-panel'),
   canvasWarning: byId<HTMLDivElement>('canvas-warning'),
+  heroTitleMark: byId<HTMLSpanElement>('hero-title-mark'),
   packName: byId<HTMLInputElement>('pack-name'),
   packTranslationsField: byId<HTMLFieldSetElement>('pack-translations-field'),
   packTranslations: byId<HTMLDivElement>('pack-translations'),
   chineseScript: byId<HTMLSelectElement>('chinese-script'),
   pronunciation: byId<HTMLSelectElement>('pronunciation'),
   hardMode: byId<HTMLInputElement>('hard-mode'),
+  removeBlockSuffixTitle: byId<HTMLElement>('remove-block-suffix-title'),
+  removeBlockSuffixHint: byId<HTMLElement>('remove-block-suffix-hint'),
+  removeBlockSuffix: byId<HTMLInputElement>('remove-block-suffix'),
   transformBlocksField: byId<HTMLElement>('transform-blocks-field'),
   transformBlocks: byId<HTMLInputElement>('transform-blocks'),
   textureSize: byId<HTMLInputElement>('texture-size'),
@@ -429,23 +448,84 @@ function formatBytes(size: number): string {
   return `${(size / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function selectedScript(): Script {
+  const value = elements.chineseScript.value;
+  return isScript(value) ? value : 'simplified';
+}
+
+function selectedPronunciation(script: Script): Pronunciation {
+  const options =
+    script === 'japanese'
+      ? JAPANESE_PRONUNCIATION_OPTIONS
+      : CHINESE_PRONUNCIATION_OPTIONS;
+  const value = elements.pronunciation.value;
+  if (options.some((option) => option.value === value)) {
+    return value as Pronunciation;
+  }
+  return script === 'japanese' ? 'furigana' : 'pinyin';
+}
+
+let currentScript: Script = 'simplified';
+let pronunciationGroup: 'chinese' | 'japanese' | null = null;
+
+function defaultPackNameForScript(script: Script): string {
+  return script === 'japanese' ? 'KanjiResourcePack' : 'HanziResourcePack';
+}
+
+function updateScriptPresentation(script: Script): void {
+  elements.heroTitleMark.textContent = SCRIPT_MARKS[script];
+  elements.heroTitleMark.lang = SCRIPT_LANGS[script];
+  const suffix = BLOCK_SUFFIXES[script];
+  elements.removeBlockSuffixTitle.textContent = `Remove ${suffix} suffix`;
+  elements.removeBlockSuffixHint.textContent =
+    script === 'japanese'
+      ? `Strip the ${suffix} suffix from Japanese block names before rendering their text, romaji, and furigana.`
+      : `Strip the ${suffix} suffix from Chinese block names before rendering their text and pronunciation.`;
+
+  const group = script === 'japanese' ? 'japanese' : 'chinese';
+  if (pronunciationGroup !== group) {
+    const previous = elements.pronunciation.value;
+    const options =
+      group === 'japanese'
+        ? JAPANESE_PRONUNCIATION_OPTIONS
+        : CHINESE_PRONUNCIATION_OPTIONS;
+    elements.pronunciation.replaceChildren(
+      ...options.map((option) => {
+        const element = document.createElement('option');
+        element.value = option.value;
+        element.textContent = option.label;
+        return element;
+      }),
+    );
+    elements.pronunciation.value = options.some((option) => option.value === previous)
+      ? previous
+      : group === 'japanese'
+        ? 'furigana'
+        : 'pinyin';
+    pronunciationGroup = group;
+  }
+
+  const previousDefault = defaultPackNameForScript(currentScript);
+  if (elements.packName.value === previousDefault) {
+    elements.packName.value = defaultPackNameForScript(script);
+  }
+  currentScript = script;
+}
+
 function getSettings(): Settings {
   const sizeText = elements.textureSize.value.trim();
   const size = sizeText === '' ? NaN : Number(sizeText);
   const maxFontText = elements.maxFontSize.value.trim();
   const maxFont = maxFontText === '' ? NaN : Number(maxFontText);
   const opacity = Number(elements.textOpacity.value);
-  const script = elements.chineseScript.value === 'traditional' ? 'traditional' : 'simplified';
-  const pronunciationValue = elements.pronunciation.value;
-  const pronunciation =
-    pronunciationValue === 'bopomofo' || pronunciationValue === 'none'
-      ? pronunciationValue
-      : 'pinyin';
+  const script = selectedScript();
+  const pronunciation = selectedPronunciation(script);
   return {
-    packName: elements.packName.value.trim() || 'HanziResourcePack',
+    packName: elements.packName.value.trim() || defaultPackNameForScript(script),
     script,
     pronunciation,
     keepTextures: !elements.hardMode.checked,
+    stripBlockSuffix: elements.removeBlockSuffix.checked,
     textureSize: Number.isFinite(size) ? clamp(Math.round(size), 16, 512) : 128,
     maxFontSize:
       Number.isFinite(maxFont) && maxFont > 0 ? clamp(Math.round(maxFont), 4, 2048) : 0,
@@ -730,6 +810,9 @@ function renderResourcePackControls(): void {
     if (pack.hasTraditional) {
       labels.push('zh_tw');
     }
+    if (pack.hasJapanese) {
+      labels.push('ja_jp');
+    }
     languages.textContent = `Translations: ${labels.join(', ')}`;
     copy.append(name, languages);
     row.append(input, copy);
@@ -776,7 +859,7 @@ function refreshResourcePackTranslations(): void {
     updateGenerateButton();
     return;
   }
-  const script = elements.chineseScript.value === 'traditional' ? 'traditional' : 'simplified';
+  const script = selectedScript();
   const resolution = applyResourcePackTranslations(analysis, [...selectedResourcePacks], script);
   translationConflicts = resolution.conflicts;
   renderTranslationError();
@@ -813,7 +896,10 @@ function pickPreviewBlocks(): BlockEntry[] {
   if (!primary) {
     return [];
   }
-  const blocks = analysis.editions[primary]?.blocks ?? [];
+  const script = selectedScript();
+  const blocks = (analysis.editions[primary]?.blocks ?? []).filter((block) =>
+    shouldIncludeBlockForScript(block, script),
+  );
   const picked: BlockEntry[] = [];
   const used = new Set<string>();
   for (const name of PREVIEW_NAMES[primary]) {
@@ -838,16 +924,55 @@ function pickPreviewBlocks(): BlockEntry[] {
   return picked;
 }
 
-function renderPreviews(): void {
+let previewRenderSequence = 0;
+
+async function renderPreviews(): Promise<void> {
   if (previewItems.length === 0) {
     return;
   }
+  const token = previewToken;
+  const sequence = ++previewRenderSequence;
   const settings = getSettings();
-  for (const item of previewItems) {
-    const hanzi = settings.script === 'traditional' ? item.block.hanziTraditional : item.block.hanzi;
-    const pronunciation = toPronunciation(hanzi, settings.pronunciation);
+  const items = [...previewItems];
+  let prepared: Array<{
+    item: (typeof items)[number];
+    text: string;
+    pronunciation: Awaited<ReturnType<typeof resolvePronunciation>>;
+  }>;
+  try {
+    prepared = await Promise.all(
+      items.map(async (item) => {
+        const text = textForScript(
+          item.block,
+          settings.script,
+          settings.stripBlockSuffix === true,
+        );
+        const pronunciation = await resolvePronunciation(text, settings.pronunciation);
+        return { item, text, pronunciation };
+      }),
+    );
+  } catch {
+    return;
+  }
+  if (
+    token !== previewToken ||
+    sequence !== previewRenderSequence ||
+    items.some((item) => !previewItems.includes(item))
+  ) {
+    return;
+  }
+  const fontText = prepared
+    .map((entry) => `${entry.text} ${pronunciationPlainText(entry.pronunciation)}`)
+    .join(' ');
+  await ensureFonts(fontText);
+  if (token !== previewToken || sequence !== previewRenderSequence) {
+    return;
+  }
+  for (const { item, text, pronunciation } of prepared) {
     const background = settings.keepTextures ? item.background : null;
-    const outputSize = resolveTextureSize(item.block.textureBytes, settings.textureSize);
+    const outputSize =
+      resolveTextureSize(item.block.textureBytes, settings.textureSize) *
+      (item.block.textureScale ?? 1);
     const layout = getTextureFrameLayout(item.block.textureBytes);
     const textPadding =
       item.block.textPaddingX !== undefined || item.block.textPaddingY !== undefined
@@ -857,7 +982,7 @@ function renderPreviews(): void {
           }
         : (item.block.textPadding ?? 0);
     const canvas = renderBlockCanvas(
-      hanzi,
+      text,
       pronunciation,
       background,
       settings,
@@ -866,8 +991,10 @@ function renderPreviews(): void {
       textPadding,
       false,
       layout,
+      item.block.textureTextArea,
+      item.block.textureTextRotation,
     ) as HTMLCanvasElement;
-    canvas.title = hanzi;
+    canvas.title = text;
     item.canvasWrap.replaceChildren(canvas);
   }
 }
@@ -881,7 +1008,7 @@ function schedulePreviewRender(): void {
   }
   previewFrame = requestAnimationFrame(() => {
     previewFrame = 0;
-    renderPreviews();
+    void renderPreviews();
   });
 }
 
@@ -930,10 +1057,7 @@ async function setupPreviews(tokenAtStart: number): Promise<void> {
       [
         block.hanzi,
         block.hanziTraditional,
-        toPronunciation(block.hanzi, 'pinyin') ?? '',
-        toPronunciation(block.hanziTraditional, 'pinyin') ?? '',
-        toPronunciation(block.hanzi, 'bopomofo') ?? '',
-        toPronunciation(block.hanziTraditional, 'bopomofo') ?? '',
+        block.hanziJapanese,
       ].join(' '),
     )
     .join(' ');
@@ -941,7 +1065,7 @@ async function setupPreviews(tokenAtStart: number): Promise<void> {
   if (token !== previewToken) {
     return;
   }
-  renderPreviews();
+  await renderPreviews();
 }
 
 function renderLoadingSummary(message: string): void {
@@ -1156,8 +1280,7 @@ async function showReadyAnalysis(token: number): Promise<void> {
       selectedResourcePacks.delete(id);
     }
   }
-  const script =
-    elements.chineseScript.value === 'traditional' ? 'traditional' : 'simplified';
+  const script = selectedScript();
   translationConflicts = applyResourcePackTranslations(
     result,
     [...selectedResourcePacks],
@@ -1518,6 +1641,7 @@ elements.textOpacity.addEventListener('input', () => {
 elements.textureSize.addEventListener('input', schedulePreviewRender);
 elements.maxFontSize.addEventListener('input', schedulePreviewRender);
 elements.chineseScript.addEventListener('change', () => {
+  updateScriptPresentation(selectedScript());
   if (analysis) {
     refreshResourcePackTranslations();
   } else {
@@ -1526,6 +1650,7 @@ elements.chineseScript.addEventListener('change', () => {
 });
 elements.pronunciation.addEventListener('change', schedulePreviewRender);
 elements.hardMode.addEventListener('change', schedulePreviewRender);
+elements.removeBlockSuffix.addEventListener('change', schedulePreviewRender);
 
 elements.osButtons.addEventListener('click', (event) => {
   const target = event.target;
@@ -1559,5 +1684,6 @@ if (canvasBlocked) {
 
 renderPickerGuide();
 renderInstallation();
+updateScriptPresentation(selectedScript());
 updateOpacityOutput();
 updateGenerateButton();

@@ -1,6 +1,5 @@
 import { strToU8, zipSync, type Zippable } from 'fflate';
 
-import { toPronunciation } from './pinyin';
 import {
   canvasToPng,
   decodeImage,
@@ -10,8 +9,19 @@ import {
   renderBlockCanvas,
   resolveTextureSize,
 } from './render';
+import {
+  resolvePackName,
+  SCRIPT_DESCRIPTION_LABELS,
+  shouldIncludeBlockForScript,
+  textForScript,
+} from './language';
+import {
+  pronunciationPlainText,
+  resolvePronunciation,
+  type RenderPronunciation,
+} from './pronunciation';
 import { applyTintMaskToPng } from './tga';
-import type { AnalysisResult, Edition, GeneratedPack, Settings } from './types';
+import type { AnalysisResult, Edition, GeneratedPack, Pronunciation, Settings } from './types';
 
 type GenerateProgress = (current: number, total: number, name: string) => void;
 
@@ -42,14 +52,22 @@ function sanitizeFilename(name: string): string {
     .slice(0, 96);
 }
 
+const PRONUNCIATION_LABELS: Record<Pronunciation, string> = {
+  pinyin: 'Pinyin',
+  bopomofo: 'Bopomofo',
+  romaji: 'Romaji',
+  furigana: 'Furigana',
+  none: 'No pronunciation',
+};
+
+function effectivePackName(settings: Settings): string {
+  return resolvePackName(settings.packName, settings.script);
+}
+
 function packDescription(settings: Settings): string {
   const parts = [
-    settings.script === 'traditional' ? 'Traditional Chinese' : 'Simplified Chinese',
-    settings.pronunciation === 'bopomofo'
-      ? 'Bopomofo'
-      : settings.pronunciation === 'none'
-        ? 'No pronunciation'
-        : 'Pinyin',
+    SCRIPT_DESCRIPTION_LABELS[settings.script],
+    PRONUNCIATION_LABELS[settings.pronunciation],
   ];
   if (!settings.keepTextures) {
     parts.push('Hard mode');
@@ -62,7 +80,7 @@ function packDescription(settings: Settings): string {
   if (settings.maxFontSize > 0) {
     parts.push(`Max font ${settings.maxFontSize}px`);
   }
-  return `${settings.packName} - ${parts.join(', ')}`;
+  return `${effectivePackName(settings)} - ${parts.join(', ')}`;
 }
 
 function makeUuid(): string {
@@ -98,19 +116,30 @@ export async function generatePack(
     throw new Error('No matching blocks are available for this edition.');
   }
 
-  const blocks =
+  const sourceBlocks =
     settings.transformBlocks && editionData.overlayBlocks
       ? [...editionData.blocks, ...editionData.overlayBlocks]
       : editionData.blocks;
+  const blocks = sourceBlocks.filter((block) =>
+    shouldIncludeBlockForScript(block, settings.script),
+  );
+  if (blocks.length === 0) {
+    throw new Error('No matching blocks are available for this edition.');
+  }
   const total = blocks.length;
   const texts = blocks.map((block) =>
-    settings.script === 'traditional' ? block.hanziTraditional : block.hanzi,
+    textForScript(block, settings.script, settings.stripBlockSuffix === true),
   );
-  const pronunciationList =
+  const pronunciationList: RenderPronunciation[] =
     settings.pronunciation === 'none'
       ? []
-      : texts.map((text) => toPronunciation(text, settings.pronunciation) ?? '');
-  const fontText = texts.join('') + ' ' + pronunciationList.join(' ');
+      : await Promise.all(
+          texts.map((text) => resolvePronunciation(text, settings.pronunciation)),
+        );
+  const fontText =
+    texts.join('') +
+    ' ' +
+    pronunciationList.map((value) => pronunciationPlainText(value)).join(' ');
   await ensureFonts(fontText);
 
   const files: Zippable = {};
@@ -149,7 +178,7 @@ export async function generatePack(
     const manifest = {
       format_version: 2,
       header: {
-        name: settings.packName,
+        name: effectivePackName(settings),
         description: packDescription(settings),
         uuid: makeUuid(),
         version: [1, 0, 0],
@@ -205,9 +234,11 @@ export async function generatePack(
       ];
     }
     for (const copy of editionData.textureCopies ?? []) {
-      files[
-        `assets/hanzi_vanilla/textures/${javaTextureFolder}/${copy.namespace}/${copy.relativePath}.png`
-      ] = [copy.bytes, { level: 0 }];
+      const copyPath = `assets/hanzi_vanilla/textures/${javaTextureFolder}/${copy.namespace}/${copy.relativePath}.png`;
+      files[copyPath] = [copy.bytes, { level: 0 }];
+      if (copy.metaBytes) {
+        files[`${copyPath}.mcmeta`] = [copy.metaBytes, { level: 6 }];
+      }
     }
   }
 
@@ -217,7 +248,8 @@ export async function generatePack(
   for (let index = 0; index < blocks.length; index++) {
     const block = blocks[index];
     const text = texts[index];
-    const pronunciation = settings.pronunciation === 'none' ? null : pronunciationList[index];
+    const pronunciation =
+      settings.pronunciation === 'none' ? null : (pronunciationList[index] ?? null);
     let background: CanvasImageSource | null = null;
 
     if (settings.keepTextures && !block.textOnly) {
@@ -229,7 +261,9 @@ export async function generatePack(
       }
     }
 
-    const outputSize = resolveTextureSize(block.textureBytes, settings.textureSize);
+    const outputSize =
+      resolveTextureSize(block.textureBytes, settings.textureSize) *
+      (block.textureScale ?? 1);
     const layout = getTextureFrameLayout(block.textureBytes);
     const textPadding =
       block.textPaddingX !== undefined || block.textPaddingY !== undefined
@@ -248,6 +282,8 @@ export async function generatePack(
       textPadding,
       block.textOnly ?? false,
       layout,
+      block.textureTextArea,
+      block.textureTextRotation,
     );
     if (background) {
       disposeImage(background);
@@ -258,9 +294,12 @@ export async function generatePack(
     }
     const outputPath =
       edition === 'java'
-        ? `assets/${block.namespace}/textures/${javaTextureFolder}/${block.relativePath}.png`
+        ? `assets/${block.namespace}/textures/${block.textureFolder ?? javaTextureFolder}/${block.relativePath}.png`
         : `textures/blocks/${block.relativePath}.png`;
     files[outputPath] = [png, { level: 0 }];
+    if (edition === 'java' && block.textureMetaBytes) {
+      files[`${outputPath}.mcmeta`] = [block.textureMetaBytes, { level: 6 }];
+    }
 
     onProgress?.(index + 1, total, block.baseName);
     if (index % 8 === 7) {
@@ -276,7 +315,7 @@ export async function generatePack(
 
   const archive = zipSync(files, { level: 6 });
   const blob = new Blob([archive], { type: 'application/zip' });
-  const baseName = sanitizeFilename(settings.packName) || 'HanziResourcePack';
+  const baseName = sanitizeFilename(effectivePackName(settings)) || 'HanziResourcePack';
   const editionLabel = edition === 'java' ? 'Java' : 'Bedrock';
   const version =
     edition === 'java'

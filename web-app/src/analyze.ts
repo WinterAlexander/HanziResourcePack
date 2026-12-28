@@ -7,7 +7,7 @@ import type {
   AnalysisResult,
   BedrockVersionInfo,
   BlockEntry,
-  ChineseScript,
+  Script,
   EditionAnalysis,
   JavaVersionInfo,
   ResourcePackTranslationInfo,
@@ -89,15 +89,20 @@ interface JavaTextureRenderMode {
 
 interface Context {
   javaTextures: Map<string, TextureRecord>;
+  javaChestTextures: Map<string, TextureRecord>;
+  javaBedTextures: Map<string, TextureRecord>;
+  javaTextureMeta: Map<string, Uint8Array>;
   javaModels: Map<string, JavaModelDefinition>;
   javaModelSources: Map<string, string>;
   javaBlockstates: Map<string, JavaBlockstateRecord>;
   javaAssetIndex?: JavaAssetIndex;
   javaLang: Map<string, Map<string, string>>;
   javaLangTw: Map<string, Map<string, string>>;
+  javaLangJa: Map<string, Map<string, string>>;
   bedrockTextures: Map<string, TextureRecord>;
   bedrockLang: Map<string, BedrockLangRecord>;
   bedrockLangTw: Map<string, BedrockLangRecord>;
+  bedrockLangJa: Map<string, BedrockLangRecord>;
   bedrockLangFiles: number;
   versionFormats: Map<string, number>;
   versionAssetIndexes: Map<string, string>;
@@ -139,6 +144,7 @@ interface ProcessOptions {
 interface JavaLangOverrides {
   simplified: Map<string, Map<string, string>>;
   traditional: Map<string, Map<string, string>>;
+  japanese: Map<string, Map<string, string>>;
 }
 
 interface ResourcePackRecord {
@@ -146,6 +152,7 @@ interface ResourcePackRecord {
   name: string;
   simplified: Map<string, Map<string, string>>;
   traditional: Map<string, Map<string, string>>;
+  japanese: Map<string, Map<string, string>>;
 }
 
 interface TranslationState {
@@ -324,10 +331,10 @@ function matchResourcePackLanguagePath(path: string): {
   id: string;
   name: string;
   namespace: string;
-  script: ChineseScript;
+  script: Script;
 } | null {
   const match = path.match(
-    /(?:^|\/)resourcepacks\/([^/]+)\/assets\/([^/]+)\/lang\/zh_(cn|tw)\.json$/i,
+    /(?:^|\/)resourcepacks\/([^/]+)\/assets\/([^/]+)\/lang\/(zh_(?:cn|tw)|ja_jp)\.json$/i,
   );
   if (!match) {
     return null;
@@ -337,11 +344,12 @@ function matchResourcePackLanguagePath(path: string): {
   if (assetsIndex < 0) {
     return null;
   }
+  const code = match[3].toLowerCase();
   return {
     id: parse.normalizePath(path.slice(0, assetsIndex)).toLowerCase(),
     name: match[1],
     namespace: match[2].toLowerCase(),
-    script: match[3].toLowerCase() === 'tw' ? 'traditional' : 'simplified',
+    script: code.endsWith('tw') ? 'traditional' : code.endsWith('jp') ? 'japanese' : 'simplified',
   };
 }
 
@@ -377,6 +385,30 @@ function storeJavaTexture(ctx: Context, namespace: string, relativePath: string,
   const key = `${namespace}:${relativePath}`;
   if (!ctx.javaTextures.has(key)) {
     ctx.javaTextures.set(key, { namespace, relativePath, bytes, priority: 0 });
+  }
+}
+
+function storeJavaChestTexture(
+  ctx: Context,
+  namespace: string,
+  relativePath: string,
+  bytes: Uint8Array,
+): void {
+  const key = `${namespace}:${relativePath}`;
+  if (!ctx.javaChestTextures.has(key)) {
+    ctx.javaChestTextures.set(key, { namespace, relativePath, bytes, priority: 0 });
+  }
+}
+
+function storeJavaBedTexture(
+  ctx: Context,
+  namespace: string,
+  relativePath: string,
+  bytes: Uint8Array,
+): void {
+  const key = `${namespace}:${relativePath}`;
+  if (!ctx.javaBedTextures.has(key)) {
+    ctx.javaBedTextures.set(key, { namespace, relativePath, bytes, priority: 0 });
   }
 }
 
@@ -559,12 +591,18 @@ function processBedrockBlocksBrarchiveBytes(
   return true;
 }
 
-function javaLangFor(ctx: Context, script: 'simplified' | 'traditional') {
-  return script === 'traditional' ? ctx.javaLangTw : ctx.javaLang;
+function javaLangFor(ctx: Context, script: Script) {
+  if (script === 'traditional') {
+    return ctx.javaLangTw;
+  }
+  return script === 'japanese' ? ctx.javaLangJa : ctx.javaLang;
 }
 
-function bedrockLangFor(ctx: Context, script: 'simplified' | 'traditional') {
-  return script === 'traditional' ? ctx.bedrockLangTw : ctx.bedrockLang;
+function bedrockLangFor(ctx: Context, script: Script) {
+  if (script === 'traditional') {
+    return ctx.bedrockLangTw;
+  }
+  return script === 'japanese' ? ctx.bedrockLangJa : ctx.bedrockLang;
 }
 
 async function processNestedArchive(
@@ -778,6 +816,34 @@ async function processArchive(
       mergeJavaLang(javaLangFor(ctx, javaLang.script), javaLang.namespace, parsed);
       continue;
     }
+    const javaChestTexture = parse.matchJavaChestTexture(entry.path);
+    if (javaChestTexture) {
+      storeJavaChestTexture(
+        ctx,
+        javaChestTexture.namespace,
+        javaChestTexture.relativePath,
+        zip.read(entry),
+      );
+      continue;
+    }
+    const javaBedTexture = parse.matchJavaBedTexture(entry.path);
+    if (javaBedTexture) {
+      storeJavaBedTexture(
+        ctx,
+        javaBedTexture.namespace,
+        javaBedTexture.relativePath,
+        zip.read(entry),
+      );
+      continue;
+    }
+    const javaTextureMeta = parse.matchJavaTextureMeta(entry.path);
+    if (javaTextureMeta) {
+      const key = `${javaTextureMeta.namespace}:${javaTextureMeta.relativePath}`;
+      if (!ctx.javaTextureMeta.has(key)) {
+        ctx.javaTextureMeta.set(key, zip.read(entry));
+      }
+      continue;
+    }
     const javaTexture = parse.matchJavaTexture(entry.path);
     if (javaTexture) {
       const key = `${javaTexture.namespace}:${javaTexture.relativePath}`;
@@ -819,7 +885,7 @@ async function processArchive(
       id,
       ...parse.parseAssetIndex(decodeText(zip.read(entry))),
     }));
-    for (const script of ['simplified', 'traditional'] as const) {
+    for (const script of ['simplified', 'traditional', 'japanese'] as const) {
       const candidates = indexRecords.flatMap((record) => {
         const hash = record[script];
         return hash ? [{ id: record.id, hash }] : [];
@@ -893,6 +959,34 @@ async function processLooseFile(
   if (javaLang) {
     const text = await source.file.text();
     mergeJavaLang(javaLangFor(ctx, javaLang.script), javaLang.namespace, parse.parseJavaLang(text));
+    return;
+  }
+  const javaChestTexture = parse.matchJavaChestTexture(path);
+  if (javaChestTexture) {
+    storeJavaChestTexture(
+      ctx,
+      javaChestTexture.namespace,
+      javaChestTexture.relativePath,
+      new Uint8Array(await source.file.arrayBuffer()),
+    );
+    return;
+  }
+  const javaBedTexture = parse.matchJavaBedTexture(path);
+  if (javaBedTexture) {
+    storeJavaBedTexture(
+      ctx,
+      javaBedTexture.namespace,
+      javaBedTexture.relativePath,
+      new Uint8Array(await source.file.arrayBuffer()),
+    );
+    return;
+  }
+  const javaTextureMeta = parse.matchJavaTextureMeta(path);
+  if (javaTextureMeta) {
+    const key = `${javaTextureMeta.namespace}:${javaTextureMeta.relativePath}`;
+    if (!ctx.javaTextureMeta.has(key)) {
+      ctx.javaTextureMeta.set(key, new Uint8Array(await source.file.arrayBuffer()));
+    }
     return;
   }
   const javaTexture = parse.matchJavaTexture(path);
@@ -1450,7 +1544,12 @@ function addVanillaTextureCopy(
     if (!record) {
       return null;
     }
-    copy = { namespace, relativePath, bytes: record.bytes };
+    copy = {
+      namespace,
+      relativePath,
+      bytes: record.bytes,
+      metaBytes: ctx.javaTextureMeta.get(textureKey),
+    };
     copies.set(textureKey, copy);
   }
   return `hanzi_vanilla:block/${namespace}/${relativePath}`;
@@ -1666,6 +1765,130 @@ function buildOverlayBlockstateJson(
   return `${JSON.stringify({ multipart: parts }, null, 2)}\n`;
 }
 
+function findChestTranslation(
+  lang: Map<string, Map<string, string>>,
+  namespace: string,
+  relativePath: string,
+): string | undefined {
+  const segments = relativePath.toLowerCase().split('/');
+  const fileName = segments[segments.length - 1] ?? '';
+  const folder = segments.slice(0, -1).join('/');
+  const wood = folder ? (folder.split('/').pop() ?? folder) : '';
+  const trapped = fileName.startsWith('trapped');
+  const candidates: string[] = [];
+  if (!folder) {
+    if (
+      fileName === 'normal' ||
+      fileName.startsWith('normal_') ||
+      fileName === 'christmas' ||
+      fileName.startsWith('christmas_')
+    ) {
+      candidates.push('chest');
+    } else if (fileName === 'trapped' || fileName.startsWith('trapped_')) {
+      candidates.push('trapped_chest');
+    } else if (fileName === 'ender') {
+      candidates.push('ender_chest');
+    } else {
+      candidates.push(fileName, `${fileName}_chest`);
+    }
+  } else {
+    const suffix = trapped ? '_trapped_chest' : '_chest';
+    candidates.push(`${wood}${suffix}`);
+    if (wood.endsWith('wood')) {
+      candidates.push(`${wood.slice(0, -4)}${suffix}`);
+    }
+    if (wood === 'twilight') {
+      candidates.push(`twilight_oak${suffix}`);
+    }
+  }
+  for (const id of candidates) {
+    const translation = parse.findTranslation(
+      'java',
+      namespace,
+      id,
+      lang,
+      new Map(),
+    );
+    if (translation) {
+      return translation;
+    }
+  }
+  if (!folder) {
+    return undefined;
+  }
+  const entries = lang.get(namespace.toLowerCase());
+  if (!entries) {
+    return undefined;
+  }
+  const prefix = `block.${namespace.toLowerCase()}.`;
+  const normalizedWood = wood.replace(/wood$/, '');
+  let best: { score: number; value: string } | undefined;
+  for (const [key, value] of entries) {
+    if (!key.startsWith(prefix)) {
+      continue;
+    }
+    const id = key.slice(prefix.length);
+    let base: string;
+    if (id.endsWith('_trapped_chest')) {
+      if (!trapped) {
+        continue;
+      }
+      base = id.slice(0, -'_trapped_chest'.length);
+    } else if (id.endsWith('_chest')) {
+      if (trapped) {
+        continue;
+      }
+      base = id.slice(0, -'_chest'.length);
+    } else {
+      continue;
+    }
+    let score = 0;
+    if (base === wood || base === normalizedWood) {
+      score = 1000;
+    } else if (
+      base.startsWith(`${wood}_`) ||
+      base.startsWith(`${normalizedWood}_`)
+    ) {
+      score = 500 + base.length;
+    } else if (
+      wood.startsWith(`${base}_`) ||
+      normalizedWood.startsWith(`${base}_`)
+    ) {
+      score = 400 + base.length;
+    } else if (base.startsWith(wood) || wood.startsWith(base)) {
+      score = 300 + Math.min(base.length, wood.length);
+    } else {
+      continue;
+    }
+    if (!best || score > best.score) {
+      best = { score, value };
+    }
+  }
+  return best?.value;
+}
+
+function findBedTranslation(
+  lang: Map<string, Map<string, string>>,
+  namespace: string,
+  relativePath: string,
+): string | undefined {
+  const name = relativePath.toLowerCase().split('/').pop() ?? relativePath.toLowerCase();
+  const candidates = [`${name}_bed`, `bed_${name}`, name];
+  for (const id of candidates) {
+    const translation = parse.findTranslation(
+      'java',
+      namespace,
+      id,
+      lang,
+      new Map(),
+    );
+    if (translation) {
+      return translation;
+    }
+  }
+  return undefined;
+}
+
 function findAssociatedTranslation(
   record: TextureRecord,
   lang: Map<string, Map<string, string>>,
@@ -1702,14 +1925,19 @@ function buildBlocks(
   const blocks: BlockEntry[] = [];
   const bedrockLang = new Map<string, string>();
   const bedrockLangTw = new Map<string, string>();
+  const bedrockLangJa = new Map<string, string>();
   const javaLang = overrides?.simplified ?? ctx.javaLang;
   const javaLangTw = overrides?.traditional ?? ctx.javaLangTw;
+  const javaLangJa = overrides?.japanese ?? ctx.javaLangJa;
   if (edition === 'bedrock') {
     for (const [key, record] of ctx.bedrockLang) {
       bedrockLang.set(key, record.value);
     }
     for (const [key, record] of ctx.bedrockLangTw) {
       bedrockLangTw.set(key, record.value);
+    }
+    for (const [key, record] of ctx.bedrockLangJa) {
+      bedrockLangJa.set(key, record.value);
     }
   }
   if (edition === 'java') {
@@ -1736,7 +1964,17 @@ function buildBlocks(
       if (!traditional) {
         traditional = findAssociatedTranslation(record, javaLangTw, index.textureBlocks);
       }
-      if (!simplified && !traditional) {
+      let japanese = parse.findTranslation(
+        'java',
+        record.namespace,
+        record.relativePath,
+        javaLangJa,
+        new Map(),
+      );
+      if (!japanese) {
+        japanese = findAssociatedTranslation(record, javaLangJa, index.textureBlocks);
+      }
+      if (!simplified && !traditional && !japanese) {
         continue;
       }
       const mode = getJavaTextureRenderMode(
@@ -1762,12 +2000,100 @@ function buildBlocks(
         namespace: record.namespace,
         relativePath: record.relativePath,
         baseName,
-        hanzi: simplified ?? traditional ?? '',
-        hanziTraditional: traditional ?? simplified ?? '',
+        hanzi: simplified ?? traditional ?? japanese ?? '',
+        hanziTraditional: traditional ?? simplified ?? japanese ?? '',
+        hanziJapanese: japanese ?? traditional ?? simplified ?? '',
         textureBytes: record.bytes,
+        textureMetaBytes: ctx.javaTextureMeta.get(
+          `${record.namespace}:${record.relativePath}`,
+        ),
         textPadding: textPadding > 0 ? textPadding : undefined,
         textPaddingX: paddingX > 0 ? paddingX : undefined,
         textPaddingY: paddingY > 0 ? paddingY : undefined,
+      });
+    }
+    for (const record of ctx.javaChestTextures.values()) {
+      const simplified = findChestTranslation(
+        javaLang,
+        record.namespace,
+        record.relativePath,
+      );
+      const traditional = findChestTranslation(
+        javaLangTw,
+        record.namespace,
+        record.relativePath,
+      );
+      const japanese = findChestTranslation(
+        javaLangJa,
+        record.namespace,
+        record.relativePath,
+      );
+      if (!simplified && !traditional && !japanese) {
+        continue;
+      }
+      const baseName = record.relativePath.includes('/')
+        ? record.relativePath.slice(record.relativePath.lastIndexOf('/') + 1)
+        : record.relativePath;
+      const doubleChest = /(?:^|_)(?:left|right)$/.test(baseName);
+      blocks.push({
+        key: `java:chest:${record.namespace}:${record.relativePath}`,
+        edition: 'java',
+        namespace: record.namespace,
+        relativePath: record.relativePath,
+        baseName,
+        hanzi: simplified ?? traditional ?? japanese ?? '',
+        hanziTraditional: traditional ?? simplified ?? japanese ?? '',
+        hanziJapanese: japanese ?? traditional ?? simplified ?? '',
+        textureBytes: record.bytes,
+        textureFolder: 'entity/chest',
+        textureTextArea: {
+          x: (doubleChest ? 43 : 42) / 64,
+          y: 33 / 64,
+          width: (doubleChest ? 15 : 14) / 64,
+          height: 10 / 64,
+        },
+        textureTextRotation: 180,
+        textureScale: 4,
+      });
+    }
+    for (const record of ctx.javaBedTextures.values()) {
+      const simplified = findBedTranslation(
+        javaLang,
+        record.namespace,
+        record.relativePath,
+      );
+      const traditional = findBedTranslation(
+        javaLangTw,
+        record.namespace,
+        record.relativePath,
+      );
+      const japanese = findBedTranslation(
+        javaLangJa,
+        record.namespace,
+        record.relativePath,
+      );
+      if (!simplified && !traditional && !japanese) {
+        continue;
+      }
+      const baseName = record.relativePath.includes('/')
+        ? record.relativePath.slice(record.relativePath.lastIndexOf('/') + 1)
+        : record.relativePath;
+      blocks.push({
+        key: `java:bed:${record.namespace}:${record.relativePath}`,
+        edition: 'java',
+        namespace: record.namespace,
+        relativePath: record.relativePath,
+        baseName,
+        hanzi: simplified ?? traditional ?? japanese ?? '',
+        hanziTraditional: traditional ?? simplified ?? japanese ?? '',
+        hanziJapanese: japanese ?? traditional ?? simplified ?? '',
+        textureBytes: record.bytes,
+        textureFolder: 'entity/bed',
+        textureTextArea: [
+          { x: 6 / 64, y: 6 / 64, width: 16 / 64, height: 16 / 64 },
+          { x: 6 / 64, y: 28 / 64, width: 16 / 64, height: 16 / 64 },
+        ],
+        textureScale: 4,
       });
     }
     if (canOverrideModels) {
@@ -1789,7 +2115,14 @@ function buildBlocks(
           javaLangTw,
           new Map(),
         );
-        if (!simplified && !traditional) {
+        const japanese = parse.findTranslation(
+          'java',
+          blockstate.namespace,
+          blockstate.id,
+          javaLangJa,
+          new Map(),
+        );
+        if (!simplified && !traditional && !japanese) {
           continue;
         }
         const overrideKey = `${blockstate.namespace}:${blockstate.id}`;
@@ -1862,8 +2195,9 @@ function buildBlocks(
           namespace: blockstate.namespace,
           relativePath,
           baseName: blockstate.id,
-          hanzi: simplified ?? traditional ?? '',
-          hanziTraditional: traditional ?? simplified ?? '',
+          hanzi: simplified ?? traditional ?? japanese ?? '',
+          hanziTraditional: traditional ?? simplified ?? japanese ?? '',
+          hanziJapanese: japanese ?? traditional ?? simplified ?? '',
           textureBytes: new Uint8Array(),
           textPadding: PARTIAL_BLOCK_PADDING,
           textOnly: true,
@@ -1886,7 +2220,14 @@ function buildBlocks(
         new Map(),
         bedrockLangTw,
       );
-      if (!simplified && !traditional) {
+      const japanese = parse.findTranslation(
+        'bedrock',
+        'bedrock',
+        record.relativePath,
+        new Map(),
+        bedrockLangJa,
+      );
+      if (!simplified && !traditional && !japanese) {
         continue;
       }
       const baseName = record.relativePath.includes('/')
@@ -1898,8 +2239,9 @@ function buildBlocks(
         namespace: 'bedrock',
         relativePath: record.relativePath,
         baseName,
-        hanzi: simplified ?? traditional ?? '',
-        hanziTraditional: traditional ?? simplified ?? '',
+        hanzi: simplified ?? traditional ?? japanese ?? '',
+        hanziTraditional: traditional ?? simplified ?? japanese ?? '',
+        hanziJapanese: japanese ?? traditional ?? simplified ?? '',
         textureBytes: record.bytes,
         tintMask: record.tintMask,
       });
@@ -1945,13 +2287,14 @@ function buildEditionAnalysis(
     }
     if (ctx.javaTextures.size > 0 && blocks.length === 0) {
       warnings.push(
-        'Block textures were found, but none matched a zh_cn or zh_tw translation. Include the full installation folder so assets/indexes and assets/objects are available.',
+        'Block textures were found, but none matched a zh_cn, zh_tw, or ja_jp translation. Include the full installation folder so assets/indexes and assets/objects are available.',
       );
     }
     return {
       edition: 'java',
       blocks,
-      textureCount: ctx.javaTextures.size,
+      textureCount:
+        ctx.javaTextures.size + ctx.javaChestTextures.size + ctx.javaBedTextures.size,
       namespaces: [...namespaces].sort(),
       versionId: ctx.javaVersionId ?? desiredVersionOf(ctx),
       packFormat: ctx.packFormat,
@@ -1967,11 +2310,11 @@ function buildEditionAnalysis(
   if (ctx.bedrockTextures.size > 0 && blocks.length === 0) {
     if (ctx.bedrockLangFiles === 0) {
       warnings.push(
-        'Block textures were found, but no zh_CN.lang or zh_TW.lang files were included. Make sure the selected folder contains vanilla/texts/zh_CN.lang.',
+        'Block textures were found, but no zh_CN.lang, zh_TW.lang, or ja_JP.lang files were included. Make sure the selected folder contains vanilla/texts/ja_JP.lang.',
       );
     } else {
       warnings.push(
-        `Block textures were found, but none matched a Bedrock tile translation in the ${ctx.bedrockLangFiles} loaded zh_CN.lang/zh_TW.lang file${ctx.bedrockLangFiles === 1 ? '' : 's'}.`,
+        `Block textures were found, but none matched a Bedrock tile translation in the ${ctx.bedrockLangFiles} loaded zh_CN.lang/zh_TW.lang/ja_JP.lang file${ctx.bedrockLangFiles === 1 ? '' : 's'}.`,
       );
     }
   }
@@ -2032,14 +2375,24 @@ function cloneLangMaps(
   return clone;
 }
 
+function packLanguageFor(
+  pack: ResourcePackRecord,
+  script: Script,
+): Map<string, Map<string, string>> {
+  if (script === 'traditional') {
+    return pack.traditional;
+  }
+  return script === 'japanese' ? pack.japanese : pack.simplified;
+}
+
 function overlayLangMaps(
   base: Map<string, Map<string, string>>,
   packs: ResourcePackRecord[],
-  script: ChineseScript,
+  script: Script,
 ): Map<string, Map<string, string>> {
   const effective = cloneLangMaps(base);
   for (const pack of packs) {
-    const source = script === 'traditional' ? pack.traditional : pack.simplified;
+    const source = packLanguageFor(pack, script);
     for (const [namespace, incoming] of source) {
       let target = effective.get(namespace);
       if (!target) {
@@ -2056,14 +2409,14 @@ function overlayLangMaps(
 
 function findTranslationConflicts(
   packs: ResourcePackRecord[],
-  script: ChineseScript,
+  script: Script,
 ): TranslationConflict[] {
   const grouped = new Map<
     string,
     { key: string; values: Map<string, Set<string>> }
   >();
   for (const pack of packs) {
-    const source = script === 'traditional' ? pack.traditional : pack.simplified;
+    const source = packLanguageFor(pack, script);
     for (const [namespace, entries] of source) {
       for (const [key, value] of entries) {
         const compound = `${namespace}\u0000${key}`;
@@ -2157,7 +2510,7 @@ async function scanZipNamespaces(
 export function applyResourcePackTranslations(
   result: AnalysisResult,
   selectedPackIds: string[],
-  script: ChineseScript,
+  script: Script,
 ): TranslationResolution {
   const state = translationStates.get(result);
   if (!state) {
@@ -2170,6 +2523,7 @@ export function applyResourcePackTranslations(
     result.editions.java = buildEditionAnalysis('java', state.ctx, {
       simplified: overlayLangMaps(state.ctx.javaLang, packs, 'simplified'),
       traditional: overlayLangMaps(state.ctx.javaLangTw, packs, 'traditional'),
+      japanese: overlayLangMaps(state.ctx.javaLangJa, packs, 'japanese'),
     });
   }
   return { conflicts };
@@ -2184,14 +2538,19 @@ export async function analyzeSources(
 ): Promise<AnalysisResult> {
   const ctx: Context = {
     javaTextures: new Map(),
+    javaChestTextures: new Map(),
+    javaBedTextures: new Map(),
+    javaTextureMeta: new Map(),
     javaModels: new Map(),
     javaModelSources: new Map(),
     javaBlockstates: new Map(),
     javaLang: new Map(),
     javaLangTw: new Map(),
+    javaLangJa: new Map(),
     bedrockTextures: new Map(),
     bedrockLang: new Map(),
     bedrockLangTw: new Map(),
+    bedrockLangJa: new Map(),
     bedrockLangFiles: 0,
     versionFormats: new Map(),
     versionAssetIndexes: new Map(),
@@ -2224,7 +2583,7 @@ export async function analyzeSources(
     id: string;
     name: string;
     namespace: string;
-    script: ChineseScript;
+    script: Script;
     source: SourceFile;
   }> = [];
   const bedrockManifestSources: SourceFile[] = [];
@@ -2436,6 +2795,7 @@ export async function analyzeSources(
         name,
         simplified: new Map(),
         traditional: new Map(),
+        japanese: new Map(),
       };
       resourcePackById.set(id, record);
     }
@@ -2462,7 +2822,7 @@ export async function analyzeSources(
           continue;
         }
         const parsed = parse.parseJavaLang(decodeText(zip.read(entry)));
-        const target = javaLang.script === 'traditional' ? record.traditional : record.simplified;
+        const target = packLanguageFor(record, javaLang.script);
         mergePackLanguage(target, javaLang.namespace, parsed);
       }
     } catch {
@@ -2477,7 +2837,7 @@ export async function analyzeSources(
       const text = await item.source.file.text();
       const parsed = parse.parseJavaLang(text);
       const record = ensureResourcePack(item.id, item.name);
-      const target = item.script === 'traditional' ? record.traditional : record.simplified;
+      const target = packLanguageFor(record, item.script);
       mergePackLanguage(target, item.namespace, parsed);
     } catch {
       // Ignore unreadable resource pack translation files.
@@ -2586,6 +2946,7 @@ export async function analyzeSources(
       id: string;
       simplified?: string;
       traditional?: string;
+      japanese?: string;
     }> = [];
     for (const [id, source] of indexById) {
       try {
@@ -2595,7 +2956,7 @@ export async function analyzeSources(
         continue;
       }
     }
-    for (const script of ['simplified', 'traditional'] as const) {
+    for (const script of ['simplified', 'traditional', 'japanese'] as const) {
       const candidates = indexRecords.flatMap((record) => {
         const hash = record[script];
         return hash ? [{ id: record.id, hash }] : [];
@@ -2736,13 +3097,19 @@ export async function analyzeSources(
   const editions: Partial<Record<'java' | 'bedrock', EditionAnalysis>> = {};
   const hasJavaData =
     ctx.javaTextures.size > 0 ||
+    ctx.javaChestTextures.size > 0 ||
+    ctx.javaBedTextures.size > 0 ||
     ctx.javaLang.size > 0 ||
     ctx.javaLangTw.size > 0 ||
+    ctx.javaLangJa.size > 0 ||
     ctx.javaBaseProcessed ||
     ctx.preferredVersions.size > 0 ||
     ctx.versionFormats.size > 0;
   const hasBedrockData =
-    ctx.bedrockTextures.size > 0 || ctx.bedrockLang.size > 0 || ctx.bedrockLangTw.size > 0;
+    ctx.bedrockTextures.size > 0 ||
+    ctx.bedrockLang.size > 0 ||
+    ctx.bedrockLangTw.size > 0 ||
+    ctx.bedrockLangJa.size > 0;
   if (hasJavaData && hasBedrockData) {
     throw new Error(
       'Mixed input detected: select either a Java installation or a Bedrock resource pack.',
@@ -2790,6 +3157,7 @@ export async function analyzeSources(
       name: record.name,
       hasSimplified: record.simplified.size > 0,
       hasTraditional: record.traditional.size > 0,
+      hasJapanese: record.japanese.size > 0,
     })),
   };
   translationStates.set(result, {

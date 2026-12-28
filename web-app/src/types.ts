@@ -1,6 +1,13 @@
 export type Edition = 'java' | 'bedrock';
-export type ChineseScript = 'simplified' | 'traditional';
-export type Pronunciation = 'pinyin' | 'bopomofo' | 'none';
+export type Script = 'simplified' | 'traditional' | 'japanese';
+/** @deprecated Use Script instead. Kept for backwards compatibility. */
+export type ChineseScript = Script;
+export type Pronunciation = 'pinyin' | 'bopomofo' | 'romaji' | 'furigana' | 'none';
+
+export interface FuriganaSegment {
+  base: string;
+  reading?: string;
+}
 
 export interface SourceFile {
   path: string;
@@ -14,6 +21,13 @@ export interface TextureTintMask {
   alpha: Uint8Array;
 }
 
+export interface TextureTextArea {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface BlockEntry {
   key: string;
   edition: Edition;
@@ -22,7 +36,13 @@ export interface BlockEntry {
   baseName: string;
   hanzi: string;
   hanziTraditional: string;
+  hanziJapanese: string;
   textureBytes: Uint8Array;
+  textureMetaBytes?: Uint8Array;
+  textureFolder?: string;
+  textureTextArea?: TextureTextArea | TextureTextArea[];
+  textureTextRotation?: 0 | 180;
+  textureScale?: number;
   tintMask?: TextureTintMask;
   textPadding?: number;
   textPaddingX?: number;
@@ -50,6 +70,7 @@ export interface JavaTextureCopy {
   namespace: string;
   relativePath: string;
   bytes: Uint8Array;
+  metaBytes?: Uint8Array;
 }
 
 export interface EditionAnalysis {
@@ -82,6 +103,7 @@ export interface ResourcePackTranslationInfo {
   name: string;
   hasSimplified: boolean;
   hasTraditional: boolean;
+  hasJapanese: boolean;
 }
 
 export interface TranslationConflict {
@@ -110,9 +132,10 @@ export interface AnalysisProgress {
 
 export interface Settings {
   packName: string;
-  script: ChineseScript;
+  script: Script;
   pronunciation: Pronunciation;
   keepTextures: boolean;
+  stripBlockSuffix?: boolean;
   textureSize: number;
   maxFontSize: number;
   textOpacity: number;
