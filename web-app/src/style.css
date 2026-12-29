@@ -1068,12 +1068,13 @@ body {
 }
 
 .preview-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  justify-content: center;
   gap: 10px;
 }
 
 .preview-item {
+  flex: 0 1 130px;
   min-width: 0;
   display: grid;
 }
