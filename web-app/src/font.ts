@@ -5,26 +5,51 @@ export interface FontChoiceOption {
   label: string;
 }
 
+const FONT_NAMES: Record<Script, Record<FontChoice, string>> = {
+  simplified: {
+    sans: 'Noto Sans SC',
+    classic: 'Arial',
+    serif: 'Noto Serif SC',
+    handwriting: 'LXGW WenKai',
+  },
+  traditional: {
+    sans: 'Noto Sans TC',
+    classic: 'Arial',
+    serif: 'Noto Serif TC',
+    handwriting: 'Iansui',
+  },
+  japanese: {
+    sans: 'Noto Sans JP',
+    classic: 'Arial',
+    serif: 'Noto Serif JP',
+    handwriting: 'Klee One',
+  },
+};
+
 export const FONT_CHOICES: Record<Script, FontChoiceOption[]> = {
   simplified: [
-    { value: 'sans', label: 'Noto Sans SC (Current)' },
-    { value: 'classic', label: 'Arial (Classic)' },
-    { value: 'serif', label: 'Noto Serif SC' },
-    { value: 'handwriting', label: 'LXGW WenKai (Handwritten)' },
+    { value: 'sans', label: `${FONT_NAMES.simplified.sans} (Current)` },
+    { value: 'classic', label: `${FONT_NAMES.simplified.classic} (Classic)` },
+    { value: 'serif', label: FONT_NAMES.simplified.serif },
+    { value: 'handwriting', label: `${FONT_NAMES.simplified.handwriting} (Handwritten)` },
   ],
   traditional: [
-    { value: 'sans', label: 'Noto Sans TC (Current)' },
-    { value: 'classic', label: 'Arial (Classic)' },
-    { value: 'serif', label: 'Noto Serif TC' },
-    { value: 'handwriting', label: 'LXGW WenKai TC (Handwritten)' },
+    { value: 'sans', label: `${FONT_NAMES.traditional.sans} (Current)` },
+    { value: 'classic', label: `${FONT_NAMES.traditional.classic} (Classic)` },
+    { value: 'serif', label: FONT_NAMES.traditional.serif },
+    { value: 'handwriting', label: `${FONT_NAMES.traditional.handwriting} (Handwritten)` },
   ],
   japanese: [
-    { value: 'sans', label: 'Noto Sans JP (Current)' },
-    { value: 'classic', label: 'Arial (Classic)' },
-    { value: 'serif', label: 'Noto Serif JP' },
-    { value: 'handwriting', label: 'Klee One (Handwritten)' },
+    { value: 'sans', label: `${FONT_NAMES.japanese.sans} (Current)` },
+    { value: 'classic', label: `${FONT_NAMES.japanese.classic} (Classic)` },
+    { value: 'serif', label: FONT_NAMES.japanese.serif },
+    { value: 'handwriting', label: `${FONT_NAMES.japanese.handwriting} (Handwritten)` },
   ],
 };
+
+export function fontName(script: Script, choice: FontChoice): string {
+  return FONT_NAMES[script][choice];
+}
 
 export function isFontChoice(value: string): value is FontChoice {
   return (
@@ -65,13 +90,10 @@ const REGION_SERIF: Record<Script, string> = {
   japanese: 'Noto Serif JP Variable',
 };
 
-const HANDWRITING: Record<
-  Script,
-  { family: string; cssFamily: string; hanziWeight: number }
-> = {
-  simplified: { family: 'LXGW WenKai', cssFamily: 'LXGW WenKai', hanziWeight: 500 },
-  traditional: { family: 'LXGW WenKai TC', cssFamily: 'LXGW WenKai TC', hanziWeight: 700 },
-  japanese: { family: 'Klee One', cssFamily: 'Klee One', hanziWeight: 600 },
+const HANDWRITING: Record<Script, { family: string; hanziWeight: number }> = {
+  simplified: { family: 'LXGW WenKai', hanziWeight: 500 },
+  traditional: { family: 'Iansui', hanziWeight: 400 },
+  japanese: { family: 'Klee One', hanziWeight: 600 },
 };
 
 export interface FontLoadTarget {
@@ -116,15 +138,12 @@ export function resolveFont(script: Script, choice: FontChoice): ResolvedFont {
   }
   const handwriting = HANDWRITING[script];
   return {
-    family: `"${handwriting.cssFamily}", ${SANS_FAMILIES[script]}`,
+    family: `"${handwriting.family}", ${SANS_FAMILIES[script]}`,
     hanziWeight: handwriting.hanziWeight,
-    pronunciationWeight: 400,
+    pronunciationWeight: handwriting.hanziWeight,
     loads: [
-      {
-        family: handwriting.family,
-        weights: [...new Set([handwriting.hanziWeight, 400])],
-      },
-      { family: REGION_SANS[script], weights: [handwriting.hanziWeight, 400] },
+      { family: handwriting.family, weights: [handwriting.hanziWeight] },
+      { family: REGION_SANS[script], weights: [handwriting.hanziWeight] },
     ],
   };
 }

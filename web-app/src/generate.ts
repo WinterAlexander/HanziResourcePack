@@ -1,5 +1,6 @@
 import { strToU8, zipSync, type Zippable } from 'fflate';
 
+import { fontName } from './font';
 import {
   canvasToPng,
   decodeImage,
@@ -68,6 +69,7 @@ function packDescription(settings: Settings): string {
   const parts = [
     SCRIPT_DESCRIPTION_LABELS[settings.script],
     PRONUNCIATION_LABELS[settings.pronunciation],
+    fontName(settings.script, settings.font),
   ];
   if (!settings.keepTextures) {
     parts.push('Challenge mode');

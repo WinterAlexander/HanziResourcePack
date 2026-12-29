@@ -331,7 +331,7 @@ export function renderBlockCanvas(
     ? `rgba(255, 255, 255, ${opacity})`
     : `rgba(0, 0, 0, ${opacity})`;
   context.textAlign = 'center';
-  context.textBaseline = 'middle';
+  context.textBaseline = 'alphabetic';
 
   const areas = (
     Array.isArray(textArea) ? textArea : textArea ? [textArea] : []
@@ -407,14 +407,32 @@ export function renderBlockCanvas(
           font,
         )
       : 0;
-  const draw = (text: string, x: number, y: number, fontSize: number) => {
+  const alignBaseline = (text: string): { baseline: CanvasTextBaseline; offset: number } => {
+    context.textBaseline = 'alphabetic';
+    const metrics = context.measureText(text);
+    const ascent = metrics.actualBoundingBoxAscent;
+    const descent = metrics.actualBoundingBoxDescent;
+    if (!Number.isFinite(ascent) || !Number.isFinite(descent)) {
+      return { baseline: 'middle', offset: 0 };
+    }
+    return { baseline: 'alphabetic', offset: (ascent - descent) / 2 };
+  };
+  const draw = (
+    text: string,
+    x: number,
+    y: number,
+    fontSize: number,
+    alignment = alignBaseline(text),
+  ) => {
+    context.textBaseline = alignment.baseline;
+    const baselineY = y + alignment.offset;
     if (textOnly && typeof context.strokeText === 'function') {
       context.strokeStyle = 'rgba(0, 0, 0, 0.8)';
       context.lineWidth = Math.max(1, fontSize * 0.08);
       context.lineJoin = 'round';
-      context.strokeText(text, x, y);
+      context.strokeText(text, x, baselineY);
     }
-    context.fillText(text, x, y);
+    context.fillText(text, x, baselineY);
   };
   for (let frame = 0; frame < frameCount; frame++) {
     const top = frame * size;
@@ -466,11 +484,23 @@ export function renderBlockCanvas(
           furiganaLayout.readingHeight +
           furiganaLayout.gap +
           furiganaLayout.baseHeight / 2;
+        context.font = furiganaLayout.baseFont;
+        const baseAlignment = alignBaseline(plainFuriganaText);
+        context.font = furiganaLayout.readingFont;
+        const readingAlignment = alignBaseline(
+          furiganaLayout.slots.map((slot) => slot.reading ?? '').join(''),
+        );
         let x = startX;
         for (const slot of furiganaLayout.slots) {
           const slotCenterX = x + slot.width / 2;
           context.font = furiganaLayout.baseFont;
-          draw(slot.base, slotCenterX, baseCenterY, furiganaLayout.baseFontSize);
+          draw(
+            slot.base,
+            slotCenterX,
+            baseCenterY,
+            furiganaLayout.baseFontSize,
+            baseAlignment,
+          );
           if (slot.reading) {
             context.font = furiganaLayout.readingFont;
             draw(
@@ -478,6 +508,7 @@ export function renderBlockCanvas(
               slotCenterX,
               readingCenterY,
               furiganaLayout.readingFontSize,
+              readingAlignment,
             );
           }
           x += slot.width;

@@ -926,7 +926,7 @@ describe('pack generation', () => {
       expect(meta.pack.pack_format).toBe(expectedFormat);
       expect(meta.pack.min_format).toBeUndefined();
       expect(meta.pack.description).toBe(
-        'Test Pack - Simplified Chinese, Pinyin, Challenge mode, 64px',
+        'Test Pack - Simplified Chinese, Pinyin, Noto Sans SC, Challenge mode, 64px',
       );
       expect(archive['assets/minecraft/textures/block/stone.png']).toBeDefined();
       expect(generated.filename).toBe(`Test_Pack-Java-${expectedVersion}.zip`);
@@ -1099,7 +1099,7 @@ describe('pack generation', () => {
     };
     expect(manifest.header.min_engine_version).toEqual([1, 21, 0]);
     expect(manifest.header.description).toBe(
-      'Test Pack - Simplified Chinese, Pinyin, Challenge mode, 64px',
+      'Test Pack - Simplified Chinese, Pinyin, Noto Sans SC, Challenge mode, 64px',
     );
     expect(manifest.modules[0].type).toBe('resources');
     expect(archive['textures/blocks/stone.png']).toBeDefined();
@@ -1119,7 +1119,7 @@ describe('pack generation', () => {
       textOpacity: 0.8,
     };
     const expected =
-      'Custom Pack - Traditional Chinese, Bopomofo, 128px, Text opacity 80%, Max font 32px';
+      'Custom Pack - Traditional Chinese, Bopomofo, Noto Sans TC, 128px, Text opacity 80%, Max font 32px';
 
     const javaAnalysis = await analyze(standardInstallation('1.21.1'));
     const javaGenerated = await generatePack(javaAnalysis, 'java', settings);
@@ -1150,7 +1150,7 @@ describe('pack generation', () => {
       pack: { description?: string };
     };
     expect(noPronunciationMeta.pack.description).toBe(
-      'Test Pack - Simplified Chinese, No pronunciation, Challenge mode, 64px',
+      'Test Pack - Simplified Chinese, No pronunciation, Noto Sans SC, Challenge mode, 64px',
     );
   });
 
