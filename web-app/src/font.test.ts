@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { FONT_CHOICES, isFontChoice, resolveFont } from './font';
+import { FONT_CHOICES, fontName, isFontChoice, resolveFont } from './font';
 
 describe('font selection', () => {
   it('offers the current, classic, serif, and handwritten styles for every script', () => {
@@ -36,11 +36,14 @@ describe('font selection', () => {
     expect(resolveFont('traditional', 'serif').family).toContain('"Noto Serif TC Variable"');
     expect(resolveFont('japanese', 'serif').family).toContain('"Noto Serif JP Variable"');
     expect(resolveFont('simplified', 'handwriting').family).toContain('"LXGW WenKai"');
-    expect(resolveFont('traditional', 'handwriting').family).toContain('"LXGW WenKai TC"');
+    expect(resolveFont('traditional', 'handwriting').family).toContain('"Iansui"');
     expect(resolveFont('japanese', 'handwriting').family).toContain('"Klee One"');
     expect(resolveFont('simplified', 'handwriting').hanziWeight).toBe(500);
-    expect(resolveFont('traditional', 'handwriting').hanziWeight).toBe(700);
+    expect(resolveFont('traditional', 'handwriting').hanziWeight).toBe(400);
     expect(resolveFont('japanese', 'handwriting').hanziWeight).toBe(600);
+    expect(fontName('simplified', 'sans')).toBe('Noto Sans SC');
+    expect(fontName('traditional', 'handwriting')).toBe('Iansui');
+    expect(fontName('japanese', 'handwriting')).toBe('Klee One');
   });
 
   it('keeps the classic Arial style with region-correct CJK fallback', () => {

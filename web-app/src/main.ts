@@ -5,12 +5,13 @@ import '@fontsource-variable/noto-sans-tc/index.css';
 import '@fontsource-variable/noto-serif-jp/index.css';
 import '@fontsource-variable/noto-serif-sc/index.css';
 import '@fontsource-variable/noto-serif-tc/index.css';
-import '@fontsource/klee-one/400.css';
-import '@fontsource/klee-one/600.css';
-import '@fontsource/lxgw-wenkai/400.css';
+import '@fontsource/iansui/chinese-traditional-400.css';
+import '@fontsource/iansui/latin-400.css';
+import '@fontsource/iansui/latin-ext-400.css';
+import '@fontsource/klee-one/japanese-600.css';
+import '@fontsource/klee-one/latin-600.css';
+import '@fontsource/klee-one/latin-ext-600.css';
 import '@fontsource/lxgw-wenkai/500.css';
-import '@fontsource/lxgw-wenkai-tc/400.css';
-import '@fontsource/lxgw-wenkai-tc/700.css';
 import './style.css';
 
 import { analyzeSources, applyResourcePackTranslations } from './analyze';
